@@ -20,11 +20,16 @@ import {
   add,
   clearance,
   face,
+  aimAt,
+  aimable,
+  aimPoint,
+  manual,
   objects,
   find,
   roleNames,
   mods,
   dimensions,
+  beamAngle,
   sensors,
   optics,
   pose,
@@ -38,7 +43,6 @@ import {
   rad,
   deg,
 } from "./setup.js";
-import { manual } from "./room.js";
 const mapOf = (arr, fn) => Object.fromEntries(arr.map((x) => [x, fn(x)]));
 const dims = (l) => {
   const m = dimensions(l),
@@ -52,12 +56,12 @@ const glyph = (o) =>
       "light"
     : o.type;
 const name = (o) => o.name || roleNames[o.type];
-export function sub(o) {
+export function sub(o, length) {
   switch (o.type) {
     case "light":
       return o.mode === "led" ? o.power + "%" : o.stops ? "1/" + 2 ** o.stops : "1/1";
     case "model":
-      return poses[o.pose];
+      return poses[o.pose] + (o.pose === "stand" ? " · " + length(o.height) : "");
     case "camera":
       return o.lens + " mm";
     case "paper":
@@ -230,7 +234,7 @@ export class Inspector {
         o.id === id,
       );
       b.dataset.id = o.id;
-      const value = label(sub(o), "meta");
+      const value = label(sub(o, api.length), "meta");
       b.append(spacer(), value);
       const g = group(b);
       if (o.enabled !== undefined) {
@@ -256,7 +260,7 @@ export class Inspector {
     list.scrollTop = top;
     if (this.prevId !== id) {
       list.querySelector("[aria-pressed=true].object")?.scrollIntoView({ block: "nearest" });
-      this.tab = "settings";
+      this.tab = api.mode() === "aim" && aimable(find(s, id)) ? "position" : "settings";
     }
   }
   refresh() {
@@ -264,7 +268,7 @@ export class Inspector {
     const s = this.api.state();
     for (const el of $("#list").querySelectorAll(".object")) {
       const o = find(s, el.dataset.id);
-      if (o) el.querySelector(".meta").textContent = sub(o);
+      if (o) el.querySelector(".meta").textContent = sub(o, this.api.length);
     }
   }
   render(reset = false) {
@@ -364,6 +368,31 @@ export class Inspector {
         (v) => (o[key] = v / factor),
       );
     const section = (...kids) => box.append(node("div", "block", ...kids));
+    const beam = () =>
+      beamAngle(o)
+        ? slider(
+            "Beam angle",
+            10,
+            100,
+            1,
+            "°",
+            () => beamAngle(o),
+            (v) => (o.beam = v),
+          )
+        : null;
+    const lens = () =>
+      slider(
+        "Focal length",
+        12,
+        200,
+        1,
+        "mm",
+        () => c.lens,
+        (v) => {
+          c.lens = v;
+          c.frame = "";
+        },
+      );
     const mode = (title, map, key, fn) => segment(title, map, key, (v) => api.edit(() => fn(v)));
     const tracking = () =>
       toggle(
@@ -375,38 +404,50 @@ export class Inspector {
         () => o.track,
         (v) => {
           o.track = v;
+          if (aimable(o)) o.aim = null;
           if (o === c) c.frame = "";
         },
       );
     if (this.tab === "position" && !tabs.hidden) {
       const unit = api.unit(),
         k = unit === "m" ? 0.3048 : 1;
-      const coord = (key, title, min, max, step, mult, unit, axis) =>
+      const coord = (key, target = false) =>
         numeric(
-          title,
-          min,
-          max,
-          step,
-          unit,
-          () => o[key] * mult,
+          key.toUpperCase() + (target ? " target" : " position"),
+          (key === "y" ? 0 : -140) * k,
+          (key === "y" ? 30 : key === "x" ? 140 : 160) * k,
+          0.01,
+          "",
+          () => (target ? aimPoint(s, o) : o)[key] * k,
           (v) => {
+            if (target) {
+              const p = aimPoint(s, o);
+              p[key] = v / k;
+              aimAt(o, p);
+              return;
+            }
             manual(o, key);
-            o[key] = v / mult;
+            o[key] = v / k;
           },
           "coord",
-          axis,
+          key,
         );
       const keys = o.type === "model" ? ["x", "z"] : ["x", "y", "z"];
       section(
         row("Position", label(unit, "muted")),
-        node(
-          "div",
-          "coordinates",
-          ...keys.map((t) =>
-            coord(t, t.toUpperCase() + " position", t === "y" ? 0 : -140 * k, 160 * k, 0.01, k, "", t),
-          ),
-        ),
+        node("div", "coordinates", ...keys.map((t) => coord(t))),
       );
+      if (aimable(o)) {
+        const status = label("", "muted");
+        ui.sync(
+          () => (status.textContent = (o.track ? "Tracking" : o.aim ? "Fixed" : "Free") + " · " + unit),
+        );
+        section(
+          row("Target", status),
+          node("div", "coordinates", ...keys.map((t) => coord(t, true))),
+          tracking(),
+        );
+      }
       const angles = o.type === "model" ? ["yaw"] : ["yaw", "tilt", "roll"];
       section(
         ...angles.map((a) =>
@@ -424,9 +465,11 @@ export class Inspector {
           ),
         ),
       );
-      if (o.type === "light" || o.type === "camera" || o.type === "bounce") section(tracking());
+      if (o.type === "bounce") section(tracking());
+      if (o === c) section(lens());
       if (o.type === "light")
         section(
+          beam(),
           slider(
             "Stand offset",
             -6 * k,
@@ -453,7 +496,18 @@ export class Inspector {
       else section(read("Distance to paper", () => api.length(o.z)));
     } else if (o.type === "light") {
       section(
-        choose("Modifier", "mod", Object.fromEntries(Object.entries(mods).map(([k, m]) => [k, m.label]))),
+        select(
+          "Modifier",
+          Object.fromEntries(Object.entries(mods).map(([k, m]) => [k, m.label])),
+          o.mod,
+          (mod) => {
+            if (o.mod !== mod) {
+              o.beam = 0;
+              o.mod = mod;
+            }
+          },
+        ),
+        beam(),
         slider(
           "Size",
           30,
@@ -526,18 +580,8 @@ export class Inspector {
         slider("Side angle", -180, 180, 1, "°", angle, (v) => polar(distance(), v)),
       );
     } else if (o.type === "camera") {
-      const lens = slider(
-        "Focal length",
-        12,
-        200,
-        1,
-        "mm",
-        () => c.lens,
-        (v) => {
-          c.lens = v;
-          c.frame = "";
-        },
-      );
+      const framing = mode("Framing", frames, c.frame, (v) => frame(s, v));
+      ui.sync(() => Object.keys(frames).forEach((key, i) => pressed(framing.children[i], c.frame === key)));
       section(
         select(
           "Sensor",
@@ -548,13 +592,15 @@ export class Inspector {
             c.frame = "";
           },
         ),
-        lens,
+        lens(),
         read("Full frame equivalent", () => +(c.lens * optics(c).crop).toFixed(1) + " mm"),
         mode("Orientation", { tall: "Portrait", wide: "Landscape" }, c.landscape ? "wide" : "tall", (v) => {
           c.landscape = v === "wide";
           if (c.frame) frame(s, c.frame);
         }),
-        mode("Framing", frames, c.frame, (v) => frame(s, v)),
+        framing,
+        read("Camera height", () => api.length(c.y)),
+        read("Distance to face", () => api.length(at(c).distanceTo(face(s)))),
       );
       section(
         choose(
@@ -580,8 +626,25 @@ export class Inspector {
           ),
       );
     } else if (o.type === "model") {
+      const metric = api.unit() === "m",
+        units = metric ? 30.48 : 12;
+      const height = slider(
+        "Standing height",
+        Math.ceil(4.5 * units),
+        Math.floor(7 * units),
+        1,
+        metric ? "cm" : "in",
+        () => o.height * units,
+        (v) => pose(s, o.pose, v / units),
+      );
+      if (!metric) {
+        const value = label("", "height-value");
+        height.querySelector(".number").before(value);
+        ui.sync(() => (value.textContent = api.length(o.height)));
+      }
       section(
         select("Pose", poses, o.pose, (v) => pose(s, v)),
+        height,
         range("Turn", "yaw", -180, 180, "°"),
         measure("Backdrop gap", "z", 1.4, 24),
       );

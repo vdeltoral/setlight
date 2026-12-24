@@ -1,6 +1,22 @@
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { at, axes, clamp, clampYaw, dimensions, face, find, rad, V, Y, deg } from "./setup.js";
+import {
+  at,
+  axes,
+  clamp,
+  clampYaw,
+  dimensions,
+  beamAngle,
+  find,
+  rad,
+  V,
+  Y,
+  deg,
+  aimable,
+  aimAt,
+  aimPoint,
+  manual,
+} from "./setup.js";
 import { LAYER } from "./engine.js";
 const XYZ = { x: V(1, 0, 0), y: Y, z: V(0, 0, 1) };
 const props = { x: "tilt", y: "yaw", z: "roll" };
@@ -12,11 +28,6 @@ function shape(root, tag, attrs) {
   for (const [key, val] of Object.entries(attrs)) el.setAttribute(key, val);
   root.append(el);
   return el;
-}
-export function manual(o, key) {
-  if (o.type === "camera") o.frame = "";
-  if (["tilt", "yaw"].includes(key) && "track" in o) o.track = false;
-  if (key === "y" && "grounded" in o) o.grounded = false;
 }
 export class Room {
   constructor(root, studio, api) {
@@ -58,7 +69,8 @@ export class Room {
     for (const k of ["pointerup", "pointercancel", "lostpointercapture"])
       root.addEventListener(k, (e) => this.up(e), true);
     root.addEventListener("dblclick", (e) => {
-      if (!this.pick(e)) this.angle("room");
+      if (this.api.mode() !== "aim" && !e.target.closest("[data-handle],[data-axis]") && !this.pick(e))
+        this.angle("room");
     });
     this.resize();
   }
@@ -113,7 +125,7 @@ export class Room {
     if (mode === "light") {
       const o = find(s, this.api.id());
       if (o?.type !== "light") return this.angle("room");
-      center.copy(at(o)).addScaledVector(axes(o).forward, at(o).distanceTo(face(s)));
+      center.copy(aimPoint(s, o));
       dir.copy(axes(o).forward).negate();
       dist = Math.max(1, at(o).distanceTo(center) - 0.1);
     }
@@ -157,75 +169,131 @@ export class Room {
     shape(g, "rect", { x: -w / 2, y: -11, width: w, height: 22, rx: 5 });
     shape(g, "text", { x: 0, y: 4, "text-anchor": "middle" }).textContent = str;
   }
+  zoomHandles(o, end, corners) {
+    const q = this.project(end);
+    const tip =
+      o.type === "camera" ? "Focal length · " + o.lens + " mm" : "Beam angle · " + beamAngle(o) + "°";
+    const drawn = [];
+    for (const { point, corner } of corners) {
+      const arm = corner.clone().sub(q);
+      if (arm.length() < 21 || drawn.some((v) => v.distanceTo(corner) < 17)) continue;
+      drawn.push(corner);
+      const g = shape(this.svg, "g", {
+        class: "zoom-handle " + o.type,
+        transform: "translate(" + corner.x + " " + corner.y + ")",
+        "data-handle": "zoom",
+        "data-tip": tip,
+        style: "cursor:" + (arm.x * arm.y > 0 ? "nwse-resize" : "nesw-resize"),
+      });
+      g.zoom = { arm, depthRatio: this.px(point) / this.px(end) };
+      shape(g, "rect", { x: -11, y: -11, width: 22, height: 22, fill: "transparent" });
+      shape(g, "rect", { x: -4, y: -4, width: 8, height: 8, rx: 1.5, class: "grip" });
+    }
+  }
+  beam(o, p, end, right, up) {
+    const radius = at(o).distanceTo(end) * Math.tan(rad(beamAngle(o) / 2));
+    const corners = [],
+      points = [];
+    for (let i = 0; i < 64; i++) {
+      const angle = ((i + 8) * Math.PI) / 32;
+      const point = end
+        .clone()
+        .addScaledVector(right, radius * Math.cos(angle))
+        .addScaledVector(up, radius * Math.sin(angle));
+      if (Math.abs(point.clone().project(this.camera).z) > 1) return;
+      const corner = this.project(point);
+      points.push(corner.x + "," + corner.y);
+      if (i % 16 === 0) corners.push({ point, corner });
+    }
+    for (const { corner } of corners) this.line(p, corner, "feather");
+    shape(this.svg, "polygon", { points: points.join(" "), class: "beam-width" });
+    this.zoomHandles(o, end, corners);
+  }
   overlay() {
     const s = this.api.state(),
       o = find(s, this.api.id());
     this.svg.replaceChildren();
+    this.root.classList.toggle("aiming", this.api.mode() === "aim");
     if (this.fixed === "light" || !o || o.type === "paper" || (o.enabled === false && o.type !== "light"))
       return;
+    const aiming = this.api.mode() === "aim" && aimable(o);
     const v = pivot(o),
       p = this.project(v);
     if (Math.abs(v.clone().project(this.camera).z) > 1) return;
     const k = this.px(v),
       r = clamp(Math.min(this.w, this.h) * 0.13, 43, 73);
     const guides = this.api.guides();
+    const end = aimable(o) && (guides || aiming) ? aimPoint(s, o) : null;
     if (guides && o.type !== "model") {
       const a = this.project(V(o.x, 0, o.z)),
         b = this.project(V(s.model.x, 0, s.model.z));
       this.line(a, b, "floorline");
       this.line(p, a, "floorline");
       shape(this.svg, "ellipse", { cx: a.x, cy: a.y, rx: 6, ry: 3.5, class: "origin" });
-      const f = face(s),
-        distance = f.distanceTo(v);
-      if (o.type === "light" || o.type === "camera") {
-        const { forward: n, right, up } = axes(o);
-        const end = v.clone().addScaledVector(n, distance),
-          q = this.project(end);
-        const color = o.type === "camera" ? "optical" : "beam";
-        if (o.type === "light") {
-          const dim = dimensions(o),
-            points = [];
-          for (let i = 0; i < dim.sides; i++) {
-            const a = ((i + 0.5) * Math.PI * 2) / dim.sides,
-              scale = dim.sides === 4 ? Math.SQRT2 : 1;
-            const e = this.project(
-              v
-                .clone()
-                .addScaledVector(right, Math.cos(a) * dim.width * scale * 0.5)
-                .addScaledVector(up, Math.sin(a) * dim.height * scale * 0.5),
-            );
-            points.push(e.x + "," + e.y);
-            if (i % Math.max(1, Math.floor(dim.sides / 4)) === 0) this.line(e, q, "feather");
-          }
-          shape(this.svg, "polygon", { points: points.join(" "), class: "rim" });
-        } else {
-          const { fov, aspect } = this.api.camera(),
-            h = distance * Math.tan(rad(fov) / 2);
-          const pts = [];
-          for (const [x, y] of [
-            [1, 1],
-            [-1, 1],
-            [-1, -1],
-            [1, -1],
-          ]) {
-            const corner = this.project(
-              end
-                .clone()
-                .addScaledVector(right, x * h * aspect)
-                .addScaledVector(up, y * h),
-            );
-            this.line(p, corner, "optical");
-            pts.push(corner.x + "," + corner.y);
-          }
-          shape(this.svg, "polygon", { points: pts.join(" "), class: "optical" });
-        }
-        this.line(p, q, color);
-        shape(this.svg, "circle", { cx: q.x, cy: q.y, r: 4, class: color });
-      }
       if (a.distanceTo(b) > 95)
         this.label(a.clone().lerp(b, 0.48), this.api.length(Math.hypot(o.x - s.model.x, o.z - s.model.z)));
       if (a.distanceTo(p) > 140) this.label(p.clone().lerp(a, 0.47).add(vec(44, 0)), this.api.length(o.y));
     }
+    if (end && end.clone().project(this.camera).z <= 1) {
+      const { right, up } = axes(o);
+      const q = this.project(end);
+      const color = o.type === "camera" ? "optical" : "beam";
+      if (o.type === "light") {
+        const dim = dimensions(o),
+          points = [];
+        for (let i = 0; i < dim.sides; i++) {
+          const a = ((i + 0.5) * Math.PI * 2) / dim.sides,
+            scale = dim.sides === 4 ? Math.SQRT2 : 1;
+          const e = this.project(
+            v
+              .clone()
+              .addScaledVector(right, Math.cos(a) * dim.width * scale * 0.5)
+              .addScaledVector(up, Math.sin(a) * dim.height * scale * 0.5),
+          );
+          points.push(e.x + "," + e.y);
+          if (!beamAngle(o) && i % Math.max(1, Math.floor(dim.sides / 4)) === 0) this.line(e, q, "feather");
+        }
+        shape(this.svg, "polygon", { points: points.join(" "), class: "rim" });
+        if (beamAngle(o)) this.beam(o, p, end, right, up);
+      } else {
+        const { fov, aspect } = this.api.camera(),
+          h = v.distanceTo(end) * Math.tan(rad(fov) / 2);
+        const pts = [];
+        const corners = [];
+        for (const [x, y] of [
+          [1, 1],
+          [-1, 1],
+          [-1, -1],
+          [1, -1],
+        ]) {
+          const point = end
+            .clone()
+            .addScaledVector(right, x * h * aspect)
+            .addScaledVector(up, y * h);
+          const corner = this.project(point);
+          this.line(p, corner, "optical");
+          pts.push(corner.x + "," + corner.y);
+          corners.push({ point, corner });
+        }
+        shape(this.svg, "polygon", { points: pts.join(" "), class: "optical" });
+        this.zoomHandles(o, end, corners);
+      }
+      this.line(p, q, color);
+      if (aiming) this.axes(end, q, Math.min(58, r), true);
+      const g = shape(this.svg, "g", {
+        transform: "translate(" + q.x + " " + q.y + ")",
+        class: "target " + o.type,
+        "data-handle": "target",
+        "data-tip": o.type === "camera" ? "Aim camera" : "Aim light",
+      });
+      shape(g, "circle", { r: 16, fill: "transparent" });
+      shape(g, "circle", { r: 8, class: "reticle" });
+      shape(g, "path", { d: "M-12 0h6M6 0h6M0-12v6M0 6v6", stroke: "currentColor", "stroke-width": 1.8 });
+      shape(g, "circle", { r: 1.8, fill: "currentColor" });
+      if (this.drag?.zoom)
+        this.label(q.clone().add(vec(0, -30)), o.type === "camera" ? o.lens + " mm" : beamAngle(o) + "°");
+    }
+    if (aiming) return;
     if (this.api.mode() === "rotate") {
       for (const axis of ["y", "x", "z"]) {
         if (o.type === "model" && axis !== "y") continue;
@@ -245,25 +313,31 @@ export class Room {
         for (const cls of ["ring " + axis, "grab"])
           shape(this.svg, "polyline", { points: path.join(" "), class: cls, "data-axis": axis });
       }
-    } else {
-      for (const [axis, d] of Object.entries(XYZ)) {
-        if (axis === "y" && o.type === "model") continue;
-        const to = this.project(v.clone().addScaledVector(d, k * r));
-        if (to.distanceTo(p) < 16) continue;
-        const direction = to.clone().sub(p).normalize(),
-          q = p.clone().addScaledVector(direction, r);
-        this.line(p, q, "axis " + axis);
-        this.line(p, q, "grab", { "data-axis": axis });
-        const g = shape(this.svg, "g", {
-          transform: "translate(" + q.x + " " + q.y + ")",
-          "data-axis": axis,
-          class: "knob " + axis,
-        });
-        shape(g, "circle", { r: 10 });
-        shape(g, "text", { "text-anchor": "middle", y: 4 }).textContent = axis.toUpperCase();
-      }
-    }
+    } else this.axes(v, p, r, false, o.type === "model");
     shape(this.svg, "circle", { cx: p.x, cy: p.y, r: 6, class: "hub", "data-axis": "all" });
+  }
+  axes(v, p, r, target, horizontal = false) {
+    const k = this.px(v);
+    const placed = [];
+    for (const [axis, d] of Object.entries(XYZ)) {
+      if (axis === "y" && horizontal) continue;
+      const to = this.project(v.clone().addScaledVector(d, k * r));
+      if (to.distanceTo(p) < 16) continue;
+      const direction = to.clone().sub(p).normalize(),
+        q = p.clone().addScaledVector(direction, r);
+      if (placed.some((other) => other.distanceTo(q) < 24)) q.copy(p).addScaledVector(direction, -r);
+      placed.push(q);
+      this.line(p, q, "axis " + axis);
+      const attrs = target ? { "data-handle": "target", "data-axis": axis } : { "data-axis": axis };
+      this.line(p, q, "grab", attrs);
+      const g = shape(this.svg, "g", {
+        transform: "translate(" + q.x + " " + q.y + ")",
+        ...attrs,
+        class: "knob " + axis,
+      });
+      shape(g, "circle", { r: 10 });
+      shape(g, "text", { "text-anchor": "middle", y: 4 }).textContent = axis.toUpperCase();
+    }
   }
   rayAt(e) {
     const b = this.root.getBoundingClientRect();
@@ -283,30 +357,62 @@ export class Room {
   }
   down(e) {
     if (e.button !== 0 || this.drag) return;
+    const handle = e.target.closest("[data-handle]");
+    const target = handle?.dataset.handle === "target";
+    const zoom = handle?.zoom;
     const axis = e.target.closest("[data-axis]")?.dataset.axis;
-    const id = axis ? this.api.id() : this.pick(e);
+    const id = axis || handle ? this.api.id() : this.pick(e);
+    const aiming = this.api.mode() === "aim";
+    if (aiming && !handle && !aimable(find(this.api.state(), id))) {
+      const parts = [...this.studio.parts.values()].filter((g) => g.visible && !g.userData.head);
+      const hit = this.ray.intersectObjects([...parts, this.studio.floor], true)[0];
+      if (hit)
+        this.surfaceClick = { start: vec(e.clientX, e.clientY), pointer: e.pointerId, point: hit.point };
+      return;
+    }
     if (!id || id === "paper") {
       if (id === "paper") this.paperClick = vec(e.clientX, e.clientY);
       this.fixed = null;
       return;
     }
     e.stopImmediatePropagation();
-    this.api.select(id);
+    if (id !== this.api.id()) this.api.select(id);
     const o = find(this.api.state(), id);
     this.root.setPointerCapture(e.pointerId);
-    const p = pivot(o),
+    const p = target ? aimPoint(this.api.state(), o) : pivot(o),
       origin = this.project(p),
       start = vec(e.clientX, e.clientY);
     const moveUp = e.shiftKey && o.type !== "model";
-    const rotate = e.altKey || e.ctrlKey || this.api.mode() === "rotate";
+    const rotate = !handle && (e.altKey || e.ctrlKey || this.api.mode() === "rotate" || aiming);
     const lock = axis && axis !== "all" ? axis : moveUp ? "y" : null;
-    const plane = new T.Plane().setFromNormalAndCoplanarPoint(Y, p);
+    const plane = new T.Plane().setFromNormalAndCoplanarPoint(
+      target ? this.camera.getWorldDirection(V()) : Y,
+      p,
+    );
     const v = this.rayAt(e).intersectPlane(plane, V());
     this.api.begin();
-    this.drag = { pointer: e.pointerId, lock, rotate, origin, start, o, old: { ...o }, p, plane, v };
+    this.drag = {
+      pointer: e.pointerId,
+      lock,
+      rotate,
+      origin,
+      start,
+      o,
+      old: { ...o },
+      p,
+      plane,
+      v,
+      target,
+      zoom,
+    };
     this.root.classList.add("drag");
   }
   move(e) {
+    if (
+      this.surfaceClick?.pointer === e.pointerId &&
+      this.surfaceClick.start.distanceTo(vec(e.clientX, e.clientY)) > 4
+    )
+      this.surfaceClick = null;
     const d = this.drag;
     if (!d || d.pointer !== e.pointerId) return;
     e.stopImmediatePropagation();
@@ -316,7 +422,21 @@ export class Room {
     d.moved = true;
     const snap = this.api.snap() || e.metaKey;
     const round = (val, step) => (snap ? Math.round(val / step) * step : val);
-    if (rotate) {
+    if (d.zoom) {
+      // Account for the changing depth of the corner as the frame or beam widens.
+      const { arm, depthRatio } = d.zoom;
+      const ratio = Math.max(0.01, 1 + delta.dot(arm) / arm.lengthSq());
+      const inverseScale = Math.max(0.001, 1 + (1 / ratio - 1) * depthRatio);
+      if (o.type === "camera") {
+        const mm = old.lens * inverseScale;
+        o.lens = clamp(Math.round(round(mm, 5)), 12, 200);
+        o.frame = o.lens === old.lens ? old.frame : "";
+      } else {
+        const angle = 2 * deg(Math.atan(Math.tan(rad(beamAngle(old) / 2)) / inverseScale));
+        const width = clamp(Math.round(round(angle, 5)), 10, 100);
+        o.beam = width === beamAngle(old) ? old.beam : width;
+      }
+    } else if (rotate) {
       const apply = (key, diff) => {
         manual(o, key);
         const value = round(old[key] + diff, 5);
@@ -335,8 +455,20 @@ export class Room {
       const direction = this.project(p.clone().add(XYZ[lock])).sub(origin);
       const shift =
         direction.lengthSq() < 1 ? -delta.y * this.px(p) : delta.dot(direction) / direction.lengthSq();
-      manual(o, lock);
-      o[lock] = round(old[lock] + shift, 0.25);
+      if (d.target) {
+        const end = p.clone();
+        end[lock] = round(p[lock] + shift, 0.25);
+        aimAt(o, end);
+      } else {
+        manual(o, lock);
+        o[lock] = round(old[lock] + shift, 0.25);
+      }
+    } else if (d.target) {
+      const hit = this.rayAt(e).intersectPlane(plane, V());
+      if (!hit || !v) return;
+      const end = hit.sub(v).add(p);
+      if (snap) for (const key of Object.keys(XYZ)) end[key] = round(end[key], 0.25);
+      aimAt(o, end);
     } else {
       this.rayAt(e);
       const q = this.ray.ray.intersectPlane(plane, V());
@@ -353,6 +485,18 @@ export class Room {
     this.api.change();
   }
   up(e) {
+    if (this.surfaceClick?.pointer === e.pointerId) {
+      const { point, start } = this.surfaceClick;
+      this.surfaceClick = null;
+      const o = find(this.api.state(), this.api.id());
+      if (
+        e.type === "pointerup" &&
+        this.api.mode() === "aim" &&
+        aimable(o) &&
+        start.distanceTo(vec(e.clientX, e.clientY)) <= 4
+      )
+        this.api.edit(() => aimAt(o, point));
+    }
     if (this.paperClick) {
       if (e.type === "pointerup" && this.paperClick.distanceTo(vec(e.clientX, e.clientY)) < 4)
         this.api.select("paper");
@@ -363,11 +507,13 @@ export class Room {
     this.finish(e.type === "pointercancel");
   }
   finish(cancel = false) {
+    this.surfaceClick = null;
     if (!this.drag) return;
     const id = this.drag.pointer;
     this.drag = null;
     if (this.root.hasPointerCapture(id)) this.root.releasePointerCapture(id);
     this.root.classList.remove("drag");
     this.api.end(cancel);
+    this.dirty();
   }
 }

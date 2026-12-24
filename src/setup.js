@@ -39,10 +39,20 @@ export const mods = {
   blinds: { label: "Gobo · Blinds", w: 2, h: 2, depth: 1, sides: 32, eff: 0.12, cone: [25, 21], gobo: 2 },
   spot: { label: "Gobo · Circle", w: 2, h: 2, depth: 1, sides: 32, eff: 0.12, cone: [21, 19], gobo: 3 },
 };
+export const beamAngle = (l) => {
+  const m = mods[l.mod];
+  return l.mod === "hard" || m.gobo ? l.beam || 2 * m.cone[0] : 0;
+};
 export const dimensions = (l) => {
   const m = mods[l.mod],
     k = l.size / 1200;
-  return { ...m, width: m.w * k, height: m.h * k, depth: m.depth * (0.4 + (0.6 * l.size) / 100) };
+  const shape = { ...m, width: m.w * k, height: m.h * k, depth: m.depth * (0.4 + (0.6 * l.size) / 100) };
+  if (l.beam && beamAngle(l)) {
+    const half = l.beam / 2;
+    shape.cone = [half, (half * m.cone[1]) / m.cone[0]];
+    shape.goboScale = Math.tan(rad(m.cone[0])) / Math.tan(rad(half));
+  }
+  return shape;
 };
 export const presets = {
   soft: "Soft portrait",
@@ -70,8 +80,13 @@ export const roleNames = {
 };
 export const objects = (s) => [...s.gear, s.camera, s.model, s.paper];
 export const find = (s, id) => objects(s).find((o) => o.id === id);
+export const modelScale = (m) => m.height / POSES.stand.bounds.max.y;
 export const face = (s) =>
-  POSES[s.model.pose].face.clone().applyAxisAngle(Y, rad(s.model.yaw)).add(at(s.model));
+  POSES[s.model.pose].face
+    .clone()
+    .multiplyScalar(modelScale(s.model))
+    .applyAxisAngle(Y, rad(s.model.yaw))
+    .add(at(s.model));
 export const rotate = (o) =>
   new Quaternion().setFromEuler(new Euler(-rad(o.tilt || 0), rad(o.yaw || 0), rad(o.roll || 0), "YXZ"));
 export const axes = (o) => {
@@ -84,8 +99,37 @@ export const axes = (o) => {
 };
 export function point(o, direction) {
   if (direction.length() < 1e-6) return;
-  o.yaw = deg(Math.atan2(direction.x, direction.z));
-  o.tilt = clamp(deg(Math.atan2(direction.y, Math.hypot(direction.x, direction.z))), -89.99, 89.99);
+  const horizontal = Math.hypot(direction.x, direction.z);
+  if (horizontal > 1e-8) o.yaw = deg(Math.atan2(direction.x, direction.z));
+  o.tilt = deg(Math.atan2(direction.y, horizontal));
+}
+export const aimable = (o) => o?.type === "camera" || o?.type === "light";
+export function aimPoint(s, o) {
+  const target = face(s);
+  if (o.track) return target.setY(target.y + (o.offset || 0));
+  if (o.aim) return at(o.aim);
+  const origin = at(o),
+    n = axes(o).forward;
+  const distance = Math.max(0.1, target.distanceTo(origin));
+  return origin.addScaledVector(n, n.y < 0 ? Math.min(distance, -o.y / n.y) : distance);
+}
+export function aimAt(o, target) {
+  const x = clamp(target.x, -140, 140),
+    y = clamp(target.y, 0, 30),
+    z = clamp(target.z, -140, 160);
+  if (at(o).distanceTo(V(x, y, z)) < 0.05) return;
+  o.track = false;
+  o.aim = { x, y, z };
+  if (o.type === "camera") o.frame = "";
+  point(o, at(o.aim).sub(at(o)));
+}
+export function manual(o, key) {
+  if (o.type === "camera") o.frame = "";
+  if (["tilt", "yaw"].includes(key) && "track" in o) {
+    o.track = false;
+    if (aimable(o)) o.aim = null;
+  }
+  if (key === "y" && "grounded" in o) o.grounded = false;
 }
 export function track(s, o) {
   const d = face(s).sub(at(o));
@@ -130,13 +174,14 @@ export function constrain(s) {
     b = POSES[m.pose].bounds;
   m.x = clamp(m.x, -15, 15);
   m.y = 0;
-  m.z = clamp(m.z, 1.4 + Math.max(Math.abs(b.min.z), Math.abs(b.max.z)), 24);
+  m.z = clamp(m.z, 1.4 + modelScale(m) * Math.max(Math.abs(b.min.z), Math.abs(b.max.z)), 24);
   for (const o of [s.camera, ...s.gear]) {
     o.x = clamp(o.x, -140, 140);
     o.z = clamp(o.z, -140, 160);
     o.y = clamp(o.y, 0, 30);
     for (let i = 0; i < 12; i++) {
       if (o.track) track(s, o);
+      else if (o.aim) point(o, at(o.aim).sub(at(o)));
       const min = clearance(o);
       if (o.grounded) o.y = min;
       if (o.y >= min - 1e-6) break;
@@ -150,7 +195,8 @@ export function frame(s, how) {
     p = POSES[s.model.pose],
     f = face(s),
     { w, h } = optics(c);
-  const top = p.bounds.max.y;
+  const scale = modelScale(s.model);
+  const top = p.bounds.max.y * scale;
   const low = how === "full" ? 0 : Math.max(0.1, top - (how === "three" ? top * 0.75 : 1.86));
   const center = (low + top) * 0.5;
   // Project the actual silhouette. The near knee in a seated pose can set
@@ -167,7 +213,7 @@ export function frame(s, how) {
     pos = p.whole.attributes.position;
   let d = 0;
   for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
+    v.fromBufferAttribute(pos, i).multiplyScalar(scale);
     if (v.y < low) continue;
     v.applyQuaternion(q).add(ground).sub(origin);
     const reach = Math.max((2 * Math.abs(v.y)) / h, how === "bust" ? 0 : (2 * Math.abs(v.dot(right))) / w);
@@ -180,14 +226,17 @@ export function frame(s, how) {
     z: place.z,
     offset: center - f.y,
     track: true,
+    aim: null,
     frame: how,
     roll: 0,
   });
   return constrain(s);
 }
-export function pose(s, key) {
+export function pose(s, key, height = s.model.height) {
   const before = face(s);
   s.model.pose = key;
+  s.model.height = height;
+  constrain(s);
   const delta = face(s).sub(before);
   for (const l of s.gear) if (l.track && !l.grounded) l.y += delta.y;
   if (s.camera.frame) frame(s, s.camera.frame);
@@ -203,12 +252,14 @@ export function light(id, name, mod, x, y, z, power, kelvin = 5600) {
     power,
     kelvin,
     boom: 0,
+    beam: 0,
     size: 100,
     watts: 300,
     ws: 400,
     stops: 5,
     mode: "led",
     track: true,
+    aim: null,
     enabled: true,
     gel: "#ffffff",
   };
@@ -265,6 +316,7 @@ export function setup(key = "soft") {
   const model = {
     ...base("model", "model", 0, 0, 5),
     pose: "stand",
+    height: 70 / 12,
     yaw: -12,
     skin: "#d69b7e",
     suit: "#425565",
@@ -273,6 +325,7 @@ export function setup(key = "soft") {
   const camera = {
     ...base("camera", "camera", 0, 4.9, 11),
     track: true,
+    aim: null,
     frame: "bust",
     offset: 0,
     lens: 85,

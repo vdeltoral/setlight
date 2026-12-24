@@ -15,9 +15,11 @@ import {
   shutters,
   roleNames,
   at,
-  axes,
   face,
   dimensions,
+  beamAngle,
+  aimPoint,
+  frame,
   rad,
 } from "./setup.js";
 
@@ -26,6 +28,7 @@ const limits = {
   x: [-140, 140],
   z: [-140, 160],
   y: [0, 30],
+  height: [4.5, 7],
   tilt: [-90, 90],
   yaw: [-180, 180],
   roll: [-180, 180],
@@ -60,8 +63,14 @@ function check(pass) {
 function parseObject(o, template) {
   const out = {};
   for (const key of Object.keys(template)) {
-    const v = o[key];
-    if (key === "id") check(typeof v === "string" && /^[A-Za-z][A-Za-z0-9]{0,20}$/.test(v));
+    const v = o[key] === undefined && ["height", "aim", "beam"].includes(key) ? template[key] : o[key];
+    if (key === "aim") {
+      check(v === null || (!o.track && typeof v === "object" && !Array.isArray(v)));
+      out.aim = v === null ? null : parseObject(v, { x: 0, y: 0, z: 0 });
+      continue;
+    }
+    if (key === "beam") check(v === 0 || (Number.isInteger(v) && v >= 10 && v <= 100));
+    else if (key === "id") check(typeof v === "string" && /^[A-Za-z][A-Za-z0-9]{0,20}$/.test(v));
     else if (key === "type") check(v === template.type);
     else if (key === "name") check(typeof v === "string" && v.length > 0 && v.length <= 40);
     else if (enums[key]) check(enums[key].includes(v));
@@ -100,6 +109,7 @@ export function loadSetup(text) {
     return parseObject(o, o.type === "light" ? light() : passive(o.type));
   });
   check(new Set(objects(s).map((o) => o.id)).size === objects(s).length);
+  if (data.model.height === undefined && s.camera.frame) frame(s, s.camera.frame);
   return constrain(s);
 }
 export function download(blob, name) {
@@ -166,16 +176,15 @@ export function sheet(s, photo) {
   text("Backdrop  " + s.paper.color.toUpperCase(), x(0) - 134, z(0) - 18, 22);
   devices.forEach((o, i) => {
     const a = x(o.x),
-      b = z(o.z),
-      dir = axes(o),
-      len = at(o).distanceTo(face(s)) * k;
+      b = z(o.z);
     const color =
       !o.enabled && i > 1
         ? "#aeb1b7"
         : ["#255499", "#151618"][i] || (o.type === "light" ? "#ab6600" : "#267058");
     if (o.type === "light" || o.type === "camera") {
       ctx.setLineDash([8, 7]);
-      line(a, b, a + dir.forward.x * len, b + dir.forward.z * len, color, 3);
+      const target = aimPoint(s, o);
+      line(a, b, x(target.x), z(target.z), color, 3);
       ctx.setLineDash([]);
     }
     if (o.type === "flat") {
@@ -213,9 +222,17 @@ export function sheet(s, photo) {
       foot(c.y) +
       " high, " +
       foot(at(c).distanceTo(face(s))) +
-      " to face     M   " +
+      " to face, pan " +
+      Math.round(c.yaw) +
+      "°, tilt " +
+      Math.round(c.tilt) +
+      "°, roll " +
+      Math.round(c.roll) +
+      "°     M   " +
       poses[s.model.pose] +
       ", " +
+      Math.round(s.model.height * 12) +
+      " in tall, " +
       foot(s.model.z) +
       " from paper, " +
       Math.round(s.model.yaw) +
@@ -229,7 +246,7 @@ export function sheet(s, photo) {
     const mod = o.type === "light" ? dimensions(o) : null;
     const info = mod
       ? [
-          mod.label,
+          mod.label + (beamAngle(o) ? " · " + beamAngle(o) + "°" : ""),
           Math.round(mod.width * 12) + " × " + Math.round(mod.height * 12) + " in",
           o.mode === "led" ? o.watts + " W at " + o.power + "%" : o.ws + " Ws at 1/" + 2 ** o.stops,
           o.kelvin + " K",

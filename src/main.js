@@ -8,6 +8,10 @@ import {
   add,
   at,
   face,
+  aimable,
+  aimAt,
+  aimPoint,
+  manual,
   optics,
   frame,
   frames,
@@ -18,7 +22,7 @@ import {
 } from "./setup.js";
 import { Studio } from "./studio.js";
 import { Photo } from "./photo.js";
-import { Room, manual } from "./room.js";
+import { Room } from "./room.js";
 import { Inspector } from "./inspector.js";
 import { icon } from "./icons.js";
 import {
@@ -192,9 +196,14 @@ function remove() {
   });
 }
 function setMode(next) {
+  if (next === "aim" && !aimable(selected())) return;
   mode = next;
-  pressed(move, mode === "move");
-  pressed(rotate, mode === "rotate");
+  if (next === "aim") {
+    if (room.fixed === "light" || room.fixed === "focus") angle("room");
+    inspector.tab = "position";
+    inspector.render(true);
+  }
+  updateBars();
   room.dirty();
 }
 const angles = {
@@ -240,9 +249,11 @@ function resize() {
 }
 function progress(x) {
   const p = $("#progress");
+  const pct = Math.round(x * 100);
+  rendering.textContent = x >= 1 || busy ? "" : "Rendering " + pct + "%";
   p.style.transform = "scaleX(" + x + ")";
   p.style.opacity = x >= 1 ? 0 : 1;
-  p.setAttribute("aria-valuenow", Math.round(x * 100));
+  p.setAttribute("aria-valuenow", pct);
   if (busy) $("#dialog progress").value = x;
 }
 function updateReadouts() {
@@ -250,20 +261,27 @@ function updateReadouts() {
   const current = selected();
   if (current)
     meterText.textContent =
-      current.type === "light"
-        ? length(at(current).distanceTo(face(state()))) + " to face"
-        : current.type === "model"
-          ? length(current.z) + " to paper"
-          : "";
+      mode === "aim" && aimable(current)
+        ? "Pan " + Math.round(current.yaw) + "°  ·  Tilt " + Math.round(current.tilt) + "°"
+        : current.type === "light"
+          ? length(at(current).distanceTo(face(state()))) + " to face"
+          : current.type === "camera"
+            ? current.lens + " mm"
+            : current.type === "model"
+              ? length(current.z) + " to paper"
+              : "";
   frameButton.querySelector("span").textContent = frames[c.frame] || "Custom";
   for (const [key, a] of Object.entries(metadata)) a.firstElementChild.textContent = formats[key](c[key]);
-  info.textContent = length(at(c).distanceTo(face(state())));
+  info.textContent = length(at(c).distanceTo(face(state()))) + " to face";
   const ref = $("#reference canvas");
   if (ref.width && ref.dataset.saved && Math.abs(ref.width / ref.height - optics(c).aspect) > 0.01)
     clearRef();
 }
 function updateBars() {
   const c = state().camera;
+  aim.hidden = !aimable(selected());
+  if (aim.hidden && mode === "aim") mode = "move";
+  pressed(aim, mode === "aim");
   pressed(move, mode === "move");
   pressed(rotate, mode === "rotate");
   pressed(ruler, guides);
@@ -327,13 +345,15 @@ function shortcuts() {
     ["Duplicate", "⇧ D"],
     ["Remove", "Delete"],
     ["Move / Rotate", "G  /  R"],
+    ["Aim", "D"],
+    ["Camera focal length", "−  /  +"],
     ["Raise or lower", "Shift + drag"],
     ["Rotate", "Option + drag"],
     ["Snap to 3 in or 5°", "⌘ + drag"],
     ["Nudge", "Arrow keys"],
     ["Orbit", "Drag empty space"],
     ["Pan", "Right drag"],
-    ["Zoom", "Scroll"],
+    ["Studio zoom", "Scroll"],
     ["Perspective / Top / Side", "1   /   2   /   3"],
     ["Frame selection", "F"],
     ["Camera / Split view", "Space"],
@@ -485,6 +505,7 @@ const magnet = button(
 );
 const move = button("move", "Move", () => setMode("move"), "Move  G");
 const rotate = button("rotate", "Rotate", () => setMode("rotate"), "Rotate  R");
+const aim = button("aim", "Aim", () => setMode("aim"), "Aim  D");
 const unitButton = button(
   null,
   "ft",
@@ -504,7 +525,7 @@ $("#setbar").append(
   maxSet,
 );
 const meterText = label("", "readout");
-$("#setfoot").append(group(move, rotate), magnet, spacer(), meterText, ruler, unitButton);
+$("#setfoot").append(group(move, rotate, aim), magnet, spacer(), meterText, ruler, unitButton);
 const grid = button(
   "grid",
   "",
@@ -523,8 +544,12 @@ const frameButton = menu(
   Object.entries(frames).map(([k, name]) => [() => edit(() => frame(state(), k)), name]),
 );
 const info = label("", "distance");
+info.dataset.tip = "Camera distance to face";
+const rendering = label("", "rendering");
+rendering.setAttribute("aria-hidden", "true");
 $("#photobar").append(
   heading("camera", "Camera"),
+  rendering,
   spacer(),
   frameButton,
   grid,
@@ -613,6 +638,7 @@ document.addEventListener("keydown", (e) => {
   const cmds = {
     g: () => setMode("move"),
     r: () => setMode("rotate"),
+    d: () => setMode("aim"),
     a: () => inspector.add.click(),
     backspace: remove,
     delete: remove,
@@ -632,6 +658,17 @@ document.addEventListener("keydown", (e) => {
   };
   if (e.shiftKey && n === "d") run(duplicate);
   else if (cmds[n]) run(cmds[n]);
+  else if (id === "camera" && ["+", "=", "-"].includes(n))
+    run(() =>
+      edit(() => {
+        const c = state().camera;
+        const mm = Math.max(12, Math.min(200, c.lens + (n === "-" ? -1 : 1)));
+        if (c.lens !== mm) {
+          c.frame = "";
+          c.lens = mm;
+        }
+      }),
+    );
   else if (n.startsWith("arrow") && id !== "paper")
     run(() =>
       edit(() => {
@@ -639,8 +676,15 @@ document.addEventListener("keydown", (e) => {
         const dir = n === "arrowup" || n === "arrowleft" ? -1 : 1;
         const key =
           n === "arrowleft" || n === "arrowright" ? "x" : e.shiftKey && o.type !== "model" ? "y" : "z";
-        manual(o, key);
-        o[key] += (key === "y" ? -1 : 1) * dir * (snap ? 0.25 : 1 / 12);
+        const step = (key === "y" ? -1 : 1) * dir * (snap ? 0.25 : 1 / 12);
+        if (mode === "aim" && aimable(o)) {
+          const p = aimPoint(state(), o);
+          p[key] += step;
+          aimAt(o, p);
+        } else {
+          manual(o, key);
+          o[key] += step;
+        }
       }),
     );
 });

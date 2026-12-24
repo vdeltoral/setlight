@@ -13,7 +13,7 @@ function source(l, c) {
   const position = at(l),
     basis = axes(l),
     { right, up, forward } = basis;
-  const { width, height, sides, cone, gobo, eff } = dimensions(l);
+  const { width, height, sides, cone, gobo, goboScale = 1, eff } = dimensions(l);
   const output = cone ? eff / (tau * (1 - Math.cos(rad((cone[0] + cone[1]) / 2)))) : eff / PI;
   const intensity = emission(l, c).multiplyScalar(output);
   const beam = cone?.map((v) => Math.cos(rad(v)));
@@ -25,6 +25,7 @@ function source(l, c) {
     kind: cone ? 1 : 0,
     cone: beam,
     gobo,
+    goboScale,
     spread: cone ? 2 * cone[0] + 4 : 155,
     size: [width / 2, height / 2],
     round,
@@ -54,7 +55,8 @@ function source(l, c) {
       dir.normalize();
       const angle = dir.dot(forward);
       let k = cone ? smoothstep(angle, ...beam) : angle * smoothstep(angle, 0.2, 0.32);
-      if (gobo && k > 0) k *= cookie(gobo, dir.dot(right) / angle, dir.dot(up) / angle);
+      if (gobo && k > 0)
+        k *= cookie(gobo, (dir.dot(right) * goboScale) / angle, (dir.dot(up) * goboScale) / angle);
       return intensity.clone().multiplyScalar(k / Math.max(0.1, d2));
     },
   };

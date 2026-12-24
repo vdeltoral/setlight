@@ -71,7 +71,7 @@ async function positions() {
   );
 }
 async function drag(selector, dx, dy, modifier) {
-  await stable();
+  await redraw();
   const r = await el(selector).boundingBox();
   const a = r.x + r.width / 2,
     b = r.y + r.height / 2;
@@ -81,6 +81,115 @@ async function drag(selector, dx, dy, modifier) {
   await page.mouse.move(a + dx, b + dy, { steps: 6 });
   await page.mouse.up();
   if (modifier) await page.keyboard.up(modifier);
+}
+async function redraw() {
+  await page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+      ),
+  );
+}
+async function aimControls() {
+  const position = ({ x, y, z }) => [x, y, z];
+  const center = async (q) => {
+    await redraw();
+    const box = await el(q).boundingBox();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const onTarget = async (q, type, dx, dy) => {
+    const a = await center(q);
+    const get = (s) => (type === "camera" ? s.camera : s.gear[0]);
+    const old = get(await read());
+    await drag(q, dx, dy);
+    const b = await center(q);
+    const actual = get(await read());
+    assert.deepEqual(position(actual), position(old));
+    assert.equal(actual.track, false);
+    assert.ok(actual.aim);
+    assert.ok(Math.hypot(b.x - a.x - dx, b.y - a.y - dy) < 1, type + " target must stay under the pointer");
+    assert.notEqual(actual.tilt, old.tilt);
+    await press("Meta+z");
+    assert.deepEqual(get(await read()), old);
+    await press("Meta+Shift+z");
+    assert.deepEqual(get(await read()), actual);
+    return actual;
+  };
+  await click("[data-key=split]");
+  await redraw();
+  assert.match(await el("#photofoot .distance").textContent(), /to face/);
+  assert.match(await el("[data-id=model] .meta").textContent(), /5′ 10″/);
+  const light = await onTarget("#room .target.light", "key", 30, 54);
+  await btn("Aim");
+  assert.equal(await role("button", "Aim at face").getAttribute("aria-pressed"), "false");
+  await drag("#room .knob.y", 0, -32);
+  const next = (await read()).gear[0];
+  assert.ok(next.aim.y > light.aim.y);
+  assert.equal(next.aim.x, light.aim.x);
+  assert.equal(next.aim.z, light.aim.z);
+  await btn("Move");
+  await drag("#room .knob.y", 0, -32);
+  assert.deepEqual((await read()).gear[0].aim, next.aim);
+  await btn("Aim at face");
+  assert.equal((await read()).gear[0].aim, null);
+  await select("camera");
+  await press("3");
+  const c = await onTarget("#room .target.camera", "camera", -18, 23);
+  assert.equal(c.frame, "");
+  const box = await center(".zoom-handle >> nth=0");
+  const pivot = await center(".target");
+  await drag(".zoom-handle >> nth=0", (box.x - pivot.x) * 0.6, (box.y - pivot.y) * 0.6);
+  const zoom = (await read()).camera;
+  assert.ok(zoom.lens < 70 && zoom.lens > 40, "Zoom out from 85 mm");
+  assert.deepEqual(position(zoom), position(c));
+  assert.deepEqual(zoom.aim, c.aim);
+  await press("=");
+  assert.equal((await read()).camera.lens, zoom.lens + 1);
+  await press("d");
+  await number("Y target", 2.25);
+  assert.equal((await read()).camera.aim.y, 2.25);
+  await press("Shift+ArrowUp");
+  assert.ok((await read()).camera.aim.y > 2.25);
+  const prior = (await read()).camera;
+  const t = await center(".target");
+  await page.mouse.move(t.x, t.y);
+  await page.mouse.down();
+  await page.mouse.move(t.x + 36, t.y - 25);
+  await press("Escape");
+  await page.mouse.up();
+  await press("ArrowRight");
+  await press("Meta+z");
+  assert.deepEqual((await read()).camera, prior);
+  await press("2");
+  await redraw();
+  const room = await el("#room").boundingBox();
+  await page.mouse.click(room.x + room.width * 0.22, room.y + room.height * 0.72);
+  assert.ok((await read()).camera.aim.y < 0.01);
+  await press("g");
+  await btn("Track model");
+  assert.equal((await read()).camera.aim, null);
+  await click("[data-key=window]");
+  const grip = ".zoom-handle.light >> nth=0";
+  const edge = await center(grip);
+  const spot = await center(".target.light");
+  const original = (await read()).gear[0];
+  await drag(grip, (spot.x - edge.x) * 0.42, (spot.y - edge.y) * 0.42);
+  const changed = (await read()).gear[0];
+  assert.ok(changed.beam >= 10 && changed.beam < 50);
+  assert.deepEqual(position(changed), position(original));
+  assert.equal(changed.yaw, original.yaw);
+  assert.equal(changed.tilt, original.tilt);
+  await press("Meta+z");
+  assert.deepEqual((await read()).gear[0], original);
+  await click("[data-key=soft]");
+  await select("model");
+  assert.equal(await role("spinbutton", "Standing height").inputValue(), "70");
+  await number("Standing height", 74);
+  assert.equal((await read()).model.height, 74 / 12);
+  await choose("Pose", "On the floor");
+  assert.equal((await read()).model.height, 74 / 12);
+  await btn("Reset preset");
+  console.log("Aim, target tracking, camera and light zoom, cancel, shortcuts and standing height passed");
 }
 async function output(name, selector) {
   const event = page.waitForEvent("download", { timeout: 60000 });
@@ -123,6 +232,7 @@ try {
   assert.deepEqual(await pixels(), [0, 0, 0]);
   await btn("Reset preset");
   console.log("Exposure, source controls, history and reset passed");
+  await aimControls();
   await drag("#room .knob.y", 0, -50);
   assert.ok((await read()).gear[0].y > 7);
   await press("Meta+z");

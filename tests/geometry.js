@@ -3,6 +3,9 @@ import { test } from "node:test";
 import { PerspectiveCamera } from "three";
 import {
   setup,
+  manual,
+  aimPoint,
+  aimAt,
   presets,
   at,
   axes,
@@ -11,7 +14,6 @@ import {
   poses,
   optics,
   pose,
-  rotate,
   mods,
   constrain,
   V,
@@ -44,22 +46,23 @@ test("Every stock setup round trips and points the camera at the model", () => {
 });
 test("Full length fits every pose on every sensor, including the nearest foot", () => {
   const s = setup(),
+    studio = new Studio(),
     c = s.camera;
   for (const p of Object.keys(poses)) {
     pose(s, p);
+    studio.set(s);
+    const world = studio.parts.get("model").matrixWorld;
     for (const sensor of Object.keys(sensors))
       for (const lens of [12, 200])
         for (const landscape of [true, false]) {
           Object.assign(c, { sensor, lens, landscape });
           frame(s, "full");
           const cam = camera(c),
-            v = V(),
-            q = rotate(s.model),
-            base = at(s.model);
+            v = V();
           const points = POSES[p].whole.attributes.position;
           let extent = 0;
           for (let i = 0; i < points.count; i++) {
-            v.fromBufferAttribute(points, i).applyQuaternion(q).add(base).project(cam);
+            v.fromBufferAttribute(points, i).applyMatrix4(world).project(cam);
             extent = Math.max(extent, Math.abs(v.x), Math.abs(v.y));
           }
           assert.ok(extent <= 0.901 && extent > 0.865, [sensor, lens, p, extent].join(" "));
@@ -73,6 +76,59 @@ test("Equivalent focal lengths use the sensor diagonal and preserve aspect", () 
   assert.ok(Math.abs(optics({ ...c, sensor: "canon" }).crop - 1.61) < 0.01);
   assert.ok(Math.abs(optics({ ...c, sensor: "aps" }).crop - 1.53) < 0.01);
   assert.ok(optics({ ...c, lens: 200 }).fov < optics({ ...c, lens: 12 }).fov);
+});
+test("Standing height, face tracking and framing use the same model scale", () => {
+  const s = setup(),
+    studio = new Studio();
+  assert.equal(s.model.height, 70 / 12);
+  for (const height of [s.model.height, 4.5, 7]) {
+    for (const key of Object.keys(poses)) {
+      pose(s, key, height);
+      studio.set(s);
+      const mesh = POSES[key],
+        world = studio.parts.get("model").matrixWorld;
+      assert.ok(face(s).distanceTo(mesh.face.clone().applyMatrix4(world)) < 1e-6);
+      if (key === "stand") assert.ok(Math.abs(mesh.bounds.max.clone().applyMatrix4(world).y - height) < 1e-6);
+      assert.ok(Math.abs(mesh.bounds.min.clone().applyMatrix4(world).y) < 0.001);
+      assert.ok(Math.abs(face(s).project(camera(s.camera)).x) < 1e-6);
+      assert.equal(loadSetup(JSON.stringify(s)).model.height, height);
+    }
+  }
+});
+test("Camera and light targets stay fixed when the source moves and release on manual rotation", () => {
+  const s = setup();
+  for (const o of [s.camera, s.gear[0]]) {
+    const start = at(o),
+      end = V(-1.1, 3.2, 5.3);
+    aimAt(o, end);
+    constrain(s);
+    assert.deepEqual(at(o), start);
+    assert.equal(o.track, false);
+    assert.deepEqual(aimPoint(s, o), end);
+    assert.ok(axes(o).forward.dot(end.clone().sub(start).normalize()) > 0.999999);
+    o.x += 2;
+    constrain(s);
+    assert.ok(axes(o).forward.dot(end.clone().sub(at(o)).normalize()) > 0.999999);
+    assert.deepEqual(loadSetup(JSON.stringify(s)), s);
+    aimAt(o, V(0, -1, 5));
+    assert.equal(aimPoint(s, o).y, 0);
+    manual(o, "yaw");
+    assert.equal(o.aim, null);
+  }
+  frame(s, "bust");
+  assert.ok(Math.abs(aimPoint(s, s.camera).project(camera(s.camera)).y) < 1e-6);
+});
+test("Older setups retain manual edits and get the new default height", () => {
+  const s = setup("split");
+  delete s.model.height;
+  delete s.camera.aim;
+  delete s.gear[0].aim;
+  delete s.gear[0].beam;
+  Object.assign(s.camera, { frame: "", track: false, tilt: 15 });
+  const restored = loadSetup(JSON.stringify(s));
+  assert.equal(restored.model.height, 70 / 12);
+  assert.equal(restored.camera.tilt, 15);
+  assert.equal(restored.gear[0].aim, null);
 });
 test("Light power scales with watts, dimmer and flash fractions", () => {
   const s = setup(),
@@ -97,6 +153,25 @@ test("Reflector finish and orientation change the bounce samples", () => {
   s.gear[1].finish = "silver";
   Object.assign(s.gear[1], { track: false, tilt: -80 });
   assert.notEqual(original, measure());
+});
+test("Zooming a hard light or gobo changes its footprint, but leaves the aim intact", () => {
+  const s = setup("single");
+  const o = s.gear[0];
+  for (const mod of ["hard", "spot"]) {
+    o.mod = mod;
+    const { right, forward } = axes(o);
+    const center = at(o).addScaledVector(forward, 5);
+    const edge = center.clone().addScaledVector(right, 0.85);
+    o.beam = 90;
+    const wide = illuminate(s).sources[0];
+    o.beam = 16;
+    const narrow = illuminate(s).sources[0];
+    assert.deepEqual(narrow.forward, wide.forward);
+    assert.ok(wide.flux(edge).length() > 0);
+    assert.equal(narrow.flux(edge).length(), 0);
+    assert.ok(narrow.flux(center).length() > wide.flux(center).length());
+    assert.equal(loadSetup(JSON.stringify(s)).gear[0].beam, 16);
+  }
 });
 test("Resting geometry, including tilted and rolled fixtures, clears the floor", () => {
   const s = setup(),
@@ -155,6 +230,10 @@ test("History groups gestures, supports cancellation and branches after undo", (
 test("Invalid imports leave no partially valid setup", () => {
   for (const mutate of [
     (s) => (s.camera.lens = 0),
+    (s) => (s.model.height = 50),
+    (s) => (s.gear[0].beam = -6),
+    (s) => (s.camera.aim = { x: 1, y: 1, z: 1 }),
+    (s) => Object.assign(s.gear[0], { track: false, aim: { x: 0, y: -2, z: 1 } }),
     (s) => s.gear.push(s.gear[0]),
     (s) => (s.model.pose = "__proto__"),
     (s) => (s.paper.color = "red"),

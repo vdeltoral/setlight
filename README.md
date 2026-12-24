@@ -20,6 +20,10 @@ The last setup autosaves in browser storage when available. Save a setup file be
 | Move along an axis | Drag an X, Y or Z handle |
 | Adjust height | Shift + drag |
 | Rotate | Option + drag, or R and a rotation ring |
+| Aim a light or camera | Drag its target, or press D for the target axes |
+| Change focal length | Drag a blue corner or press − or + with the camera selected |
+| Change beam angle | Drag an amber square on a hard light or gobo |
+| Cancel a drag | Esc |
 | Return to move | G |
 | Snap to 3 inches or 5 degrees | Command + drag |
 | Orbit, pan, zoom | Drag empty space, right-drag, scroll |
@@ -31,13 +35,23 @@ The last setup autosaves in browser storage when available. Save a setup file be
 | Camera grid | T |
 | Show all shortcuts | ? |
 
-Choose **Transform** for numeric placement. X runs across the backdrop, Y is height, and Z runs from the paper toward the camera. The light position is the center of the emitting surface. **Stand offset** moves the support sideways for an overhead light. Manual pan or tilt releases automatic aiming.
+Choose **Transform** for numeric placement. X runs across the backdrop, Y is height, and Z runs from the paper toward the camera. The light pivots at the center of its emitting surface. **Stand offset** moves the support sideways for an overhead light.
+
+### Aim and zoom
+
+Drag the blue camera target or the amber light target in the studio. The target moves across the viewing plane. Hold **Shift** to change only its height. Choose **Aim** to move the target along one axis or click a point on the model, a panel, the floor or the backdrop. The arrow keys move the target in Aim mode. Shift with the up or down arrow changes height.
+
+The target stays fixed in the studio when the camera or light moves. Use **Track model** or **Aim at face** to follow the model again. Setting pan or tilt manually releases the target. Roll preserves the direction.
+
+Drag a blue frame corner inward for a longer lens or outward for a wider shot. On a standard reflector or gobo, drag an amber square to change the beam angle from 10° to 100°. The dashed outline shows the beam at the target distance. Use **Size** for a softbox.
+
+The model defaults to 5′10″. **Standing height** in the Model panel applies to every pose. The camera footer shows the straight-line distance to the model’s face. The camera panel lists camera height separately.
 
 The default frame is 36 × 24 mm. Equivalent lenses match the diagonal angle of view. The framing differs slightly between 3:2 and 4:3 sensors. Full-body framing uses the model silhouette, including seated poses.
 
 ## Reading the preview
 
-The studio view uses work lights. Judge exposure in the camera view. The renderer averages 128 samples for soft shadows, catchlights and reflected light. It samples both wings of a V-flat, the reflector, the floor and the paper. It supports up to 12 lights and 24 total pieces of gear.
+The studio view uses work lights. Judge exposure in the camera view. The yellow bar tracks 128 rendering samples for soft shadows, catchlights and reflected light. Wait for the bar to disappear before capturing a comparison. The renderer samples both wings of a V-flat, the reflector, the floor and the paper. It supports up to 12 lights and 24 total pieces of gear.
 
 Continuous sources use input watts and a dimmer percentage. Flash uses watt-seconds at full power and a fractional setting. Shutter time affects continuous light. ISO, aperture and EV compensation affect both types. The histogram samples the displayed image. Direct light readings show relative stops at the face, with the strongest source at 0 EV. Each reading uses a virtual receptor aimed at that light and excludes bounce.
 

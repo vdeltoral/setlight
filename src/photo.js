@@ -1,6 +1,6 @@
 import * as T from "three";
 import { Engine, View, PASSES } from "./engine.js";
-import { at, axes, optics, clamp } from "./setup.js";
+import { at, axes, optics, clamp, modelScale } from "./setup.js";
 import { illuminate } from "./light.js";
 
 export class Photo {
@@ -34,6 +34,7 @@ export class Photo {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     this.lighting = illuminate(s);
+    this.headRadius = 0.62 * modelScale(s.model);
     const e = this.engine;
     e.sources = this.lighting.sources;
     e.bounces = this.lighting.bounces;
@@ -43,7 +44,7 @@ export class Photo {
   render(batch) {
     const e = this.engine;
     e.batch = batch;
-    e.frame({ env: this.lighting, headCenter: this.studio.head, headRadius: 0.62 });
+    e.frame({ env: this.lighting, headCenter: this.studio.head, headRadius: this.headRadius });
     e.show(this.view, this.lighting);
     this.progress?.(this.view.count / PASSES);
   }

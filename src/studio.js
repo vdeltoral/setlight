@@ -1,6 +1,6 @@
 import * as T from "three";
 import { LAYER as L, MAT, surface } from "./engine.js";
-import { at, axes, rotate, Y, V, dimensions, rad, temperature, energy, face } from "./setup.js";
+import { at, axes, rotate, Y, V, dimensions, rad, temperature, energy, face, modelScale } from "./setup.js";
 import { POSES } from "./figure.js";
 const FX = [L.view, L.fixture],
   PROP = [L.view, L.caster],
@@ -359,6 +359,7 @@ export class Studio {
           }
         }
       } else {
+        if (o.type === "model") g.scale.setScalar(modelScale(o));
         g.position.copy(at(o));
         g.quaternion.copy(rotate(o));
       }
