@@ -1,5 +1,6 @@
 import { clamp, rad } from "./setup.js";
 import { label, node } from "./ui.js";
+import { MAC } from "./keys.js";
 
 const NS = "http://www.w3.org/2000/svg";
 function draw(parent, tag, attrs) {
@@ -58,7 +59,7 @@ export function dial(api, { get, set, spec }) {
   function adjust(t, e) {
     const s = spec();
     t = s.loop && (t < 0 || t > 1) ? ((t % 1) + 1) % 1 : clamp(t, 0, 1);
-    const step = !s.log && (api.snap() || e.metaKey) ? 5 : s.step;
+    const step = !s.log && (api.snap() || (MAC ? e.metaKey : e.ctrlKey)) ? 5 : s.step;
     const x = clamp(+(Math.round(amount(t, s) / step) * step).toFixed(4), s.min, s.max);
     if (x !== get()) {
       set(x);
@@ -82,7 +83,7 @@ export function dial(api, { get, set, spec }) {
     api.end(cancel);
   }
   el.onpointerdown = (e) => {
-    if (e.button !== 0 || drag || e.ctrlKey) return;
+    if (e.button !== 0 || drag || (MAC && e.ctrlKey)) return;
     e.preventDefault();
     el.focus({ preventScroll: true });
     el.setPointerCapture(e.pointerId);

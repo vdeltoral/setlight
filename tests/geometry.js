@@ -25,9 +25,9 @@ import {
   clearance,
   face,
 } from "../src/setup.js";
-import { POSES } from "../src/figure.js";
+import { POSES, loadFigure } from "../src/figure.js";
 import { Studio } from "../src/studio.js";
-import { loadSetup } from "../src/files.js";
+import { loadSetup, encodeSetup, decodeSetup } from "../src/files.js";
 import { illuminate } from "../src/light.js";
 
 function camera(c) {
@@ -39,6 +39,7 @@ function camera(c) {
   cam.updateMatrixWorld();
   return cam;
 }
+await loadFigure();
 test("Every stock setup round trips and points the camera at the model", () => {
   for (const key of Object.keys(presets)) {
     const s = setup(key);

@@ -19,6 +19,8 @@ import {
   manual,
 } from "./setup.js";
 import { LAYER } from "./engine.js";
+import { MAC } from "./keys.js";
+const still = matchMedia("(prefers-reduced-motion: reduce)");
 const XYZ = { x: V(1, 0, 0), y: Y, z: V(0, 0, 1) };
 const props = { x: "tilt", y: "yaw", z: "roll" };
 const pivot = (o) => (o.type === "model" ? at(o).add(V(0, 1.1, 0)) : at(o));
@@ -39,8 +41,9 @@ export class Room {
     this.r = new T.WebGLRenderer({
       canvas: root.querySelector("canvas"),
       antialias: true,
-      preserveDrawingBuffer: true,
+      powerPreference: "high-performance",
     });
+    this.scale = 1;
     this.r.setClearColor(0x17191e);
     this.r.shadowMap.type = T.PCFShadowMap;
     this.camera = new T.PerspectiveCamera(36, 1, 0.08, 620);
@@ -68,7 +71,15 @@ export class Room {
     this.orbit.addEventListener("end", () => {
       this.orbiting = false;
     });
-    root.addEventListener("pointerdown", (e) => this.down(e), true);
+    root.addEventListener(
+      "pointerdown",
+      (e) => {
+        this.tween = null;
+        this.down(e);
+      },
+      true,
+    );
+    root.addEventListener("wheel", () => (this.tween = null), { capture: true, passive: true });
     root.addEventListener("pointermove", (e) => this.move(e), true);
     root.addEventListener("pointerleave", () => {
       cancelAnimationFrame(this.hover);
@@ -87,14 +98,62 @@ export class Room {
     this.w = this.root.clientWidth;
     this.h = this.root.clientHeight;
     if (!this.w || !this.h) return;
-    this.r.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.r.setSize(this.w, this.h, false);
+    this.sharpen(1);
     this.camera.aspect = this.w / this.h;
     this.camera.updateProjectionMatrix();
-    if (this.fixed) this.angle(this.fixed);
-    this.dirty();
+    if (this.fixed) this.angle(this.fixed, false);
+    this.draw();
   }
-  angle(mode) {
+  // Slower graphics chips drop resolution while things move, then recover it.
+  sharpen(scale) {
+    this.scale = scale;
+    this.r.setPixelRatio(Math.max(1, Math.min(devicePixelRatio, 2) * scale));
+    this.r.setSize(this.w, this.h, false);
+  }
+  pace(now) {
+    requestAnimationFrame((next) => {
+      this.lag = (this.lag || 0) * 0.8 + Math.min(100, next - now) * 0.2;
+      if (this.lag > 30 && this.scale === 1 && devicePixelRatio > 1) {
+        this.sharpen(0.55);
+        this.draw();
+      }
+    });
+    clearTimeout(this.rest);
+    if (this.scale < 1)
+      this.rest = setTimeout(() => {
+        if (this.drag || this.orbiting) return this.dirty();
+        this.sharpen(1);
+        this.draw();
+      }, 260);
+  }
+  // Glide to a preset angle so the set stays recognizable on the way.
+  glide(center, dir, dist) {
+    const start = performance.now(),
+      from = this.orbit.target.clone(),
+      a = new T.Spherical().setFromVector3(this.camera.position.clone().sub(from)),
+      b = new T.Spherical().setFromVector3(dir).makeSafe();
+    a.makeSafe();
+    // Straight up has no heading. Keep the current one until the turn is over.
+    const turn = ((b.theta - a.theta + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+    this.tween = (now) => {
+      const t = clamp((now - start) / 320, 0, 1),
+        k = 1 - (1 - t) ** 4;
+      this.orbit.target.lerpVectors(from, center, k);
+      this.camera.position
+        .setFromSphericalCoords(
+          a.radius * (dist / a.radius) ** k,
+          a.phi + (b.phi - a.phi) * k,
+          a.theta + turn * k,
+        )
+        .add(this.orbit.target);
+      if (t === 1) {
+        this.tween = null;
+        this.camera.position.copy(center).addScaledVector(dir, dist);
+      }
+      this.orbit.update();
+    };
+  }
+  angle(mode, animate = !still.matches && this.painted) {
     this.fixed = mode;
     const s = this.api.state(),
       m = s.model,
@@ -138,21 +197,33 @@ export class Room {
       dir.copy(axes(o).forward).negate();
       dist = Math.max(1, at(o).distanceTo(center) - 0.1);
     }
-    this.orbit.target.copy(center);
-    this.camera.position.copy(center).addScaledVector(dir, dist);
-    this.orbit.update();
+    this.tween = null;
+    if (animate) this.glide(center, dir.normalize(), dist);
+    else {
+      this.orbit.target.copy(center);
+      this.camera.position.copy(center).addScaledVector(dir, dist);
+      this.orbit.update();
+    }
     this.dirty();
   }
   dirty() {
     if (this.scheduled) return;
-    this.scheduled = requestAnimationFrame(() => {
+    this.scheduled = requestAnimationFrame((now) => {
       this.scheduled = 0;
       if (!this.w || !this.h) return;
-      this.camera.updateMatrixWorld();
-      this.grid.visible = this.api.guides();
-      this.studio.drawRoom(this.r, this.camera);
-      this.overlay();
+      this.pace(now);
+      this.tween?.(now);
+      this.draw();
+      if (this.tween) this.dirty();
     });
+  }
+  draw() {
+    if (!this.w || !this.h || !this.api.tools) return;
+    this.painted = true;
+    this.camera.updateMatrixWorld();
+    this.grid.visible = this.api.guides();
+    this.studio.drawRoom(this.r, this.camera);
+    this.overlay();
   }
   project(point) {
     const p = point.clone().project(this.camera);
@@ -177,6 +248,7 @@ export class Room {
     });
     shape(g, "rect", { x: -w / 2, y: -11, width: w, height: 22, rx: 5 });
     shape(g, "text", { x: 0, y: 4, "text-anchor": "middle" }).textContent = str;
+    return g;
   }
   zoomHandles(o, end, corners) {
     const q = this.project(end);
@@ -233,6 +305,7 @@ export class Room {
       r = clamp(Math.min(this.w, this.h) * 0.13, 43, 73);
     const guides = this.api.guides();
     const end = aimable(o) && (guides || aiming) ? aimPoint(s, o) : null;
+    const labels = [];
     if (guides && o.type !== "model") {
       const a = this.project(V(o.x, 0, o.z)),
         b = this.project(V(s.model.x, 0, s.model.z));
@@ -240,8 +313,8 @@ export class Room {
       this.line(p, a, "floorline");
       shape(this.svg, "ellipse", { cx: a.x, cy: a.y, rx: 6, ry: 3.5, class: "origin" });
       if (a.distanceTo(b) > 95)
-        this.label(a.clone().lerp(b, 0.48), this.api.length(Math.hypot(o.x - s.model.x, o.z - s.model.z)));
-      if (a.distanceTo(p) > 140) this.label(p.clone().lerp(a, 0.47).add(vec(44, 0)), this.api.length(o.y));
+        labels.push([a.clone().lerp(b, 0.48), this.api.length(Math.hypot(o.x - s.model.x, o.z - s.model.z))]);
+      if (a.distanceTo(p) > 140) labels.push([p.clone().lerp(a, 0.47).add(vec(44, 0)), this.api.length(o.y)]);
     }
     if (end && end.clone().project(this.camera).z <= 1) {
       const { right, up } = axes(o);
@@ -322,6 +395,12 @@ export class Room {
           shape(this.svg, "polyline", { points: path.join(" "), class: cls, "data-axis": axis });
       }
     } else if (!aiming) this.axes(v, p, r, false, o.type === "model", end && this.project(end));
+    // Readouts sit over the beam lines and under the handles.
+    const handles = this.svg.querySelector(".axis,.ring,.zoom-handle,.target");
+    for (const [point, text] of labels) {
+      const g = this.label(point, text);
+      if (g && handles) handles.before(g);
+    }
     this.moveHandle(o, p, end);
     this.api.tools.layout(o, p, end, r);
   }
@@ -470,7 +549,7 @@ export class Room {
       origin = this.project(p),
       start = vec(e.clientX, e.clientY);
     const moveUp = e.shiftKey && o.type !== "model";
-    const rotate = !target && !zoom && (e.altKey || e.ctrlKey || this.api.mode() === "rotate");
+    const rotate = !target && !zoom && (e.altKey || (MAC && e.ctrlKey) || this.api.mode() === "rotate");
     const lock = axis && axis !== "all" ? axis : moveUp ? "y" : null;
     const plane = new T.Plane().setFromNormalAndCoplanarPoint(
       target ? this.camera.getWorldDirection(V()) : Y,
@@ -518,7 +597,7 @@ export class Room {
     const delta = vec(e.clientX, e.clientY).sub(start);
     if (delta.length() < 2 && !d.moved) return;
     d.moved = true;
-    const snap = this.api.snap() || e.metaKey;
+    const snap = this.api.snap() || (MAC ? e.metaKey : e.ctrlKey);
     const round = (val, step) => (snap ? Math.round(val / step) * step : val);
     if (d.zoom) {
       // Account for the changing depth of the corner as the frame or beam widens.

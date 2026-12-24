@@ -1,5 +1,18 @@
 import { Color, MathUtils } from "three";
-import { axes, at, dimensions, emission, exposure, face, focusDistance, V, Y, rad } from "./setup.js";
+import {
+  axes,
+  at,
+  clamp,
+  dimensions,
+  emission,
+  exposure,
+  face,
+  focusDistance,
+  setup,
+  V,
+  Y,
+  rad,
+} from "./setup.js";
 import { finishes } from "./studio.js";
 import { cookie, PASSES } from "./engine.js";
 const { smoothstep } = MathUtils;
@@ -111,15 +124,23 @@ function surfaces(s) {
   return out;
 }
 function blocked(planes, from, to, ignore) {
-  const delta = to.clone().sub(from);
+  // This runs thousands of times per edit. Plain numbers avoid the garbage.
+  const dx = to.x - from.x,
+    dy = to.y - from.y,
+    dz = to.z - from.z;
   for (const b of planes) {
     if (b === ignore) continue;
-    const rel = from.clone().sub(b.center);
-    const t = -rel.dot(b.n) / delta.dot(b.n);
+    const { center, n, r, u } = b;
+    let ex = from.x - center.x,
+      ey = from.y - center.y,
+      ez = from.z - center.z;
+    const t = -(ex * n.x + ey * n.y + ez * n.z) / (dx * n.x + dy * n.y + dz * n.z);
     if (!(t > 0.001 && t < 0.999)) continue;
-    rel.addScaledVector(delta, t);
-    const x = (2 * rel.dot(b.r)) / b.w,
-      y = (2 * rel.dot(b.u)) / b.h;
+    ex += dx * t;
+    ey += dy * t;
+    ez += dz * t;
+    const x = (2 * (ex * r.x + ey * r.y + ez * r.z)) / b.w,
+      y = (2 * (ex * u.x + ey * u.y + ez * u.z)) / b.h;
     if (b.disc ? x * x + y * y <= 1 : Math.max(Math.abs(x), Math.abs(y)) <= 1) return true;
   }
   return false;
@@ -171,7 +192,14 @@ function reflected(lights, planes, target) {
   if (!points.length) return [];
   return Array.from({ length: PASSES * 2 }, (_, i) => {
     const sample = ((i * 0.61803398875 + 0.39) % 1) * weight;
-    const b = points.find((b) => b.limit >= sample) ?? points.at(-1);
+    let lo = 0,
+      hi = points.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (points[mid].limit >= sample) hi = mid;
+      else lo = mid + 1;
+    }
+    const b = points[lo];
     return { ...b, power: b.power.clone().multiplyScalar(weight / b.score) };
   });
 }
@@ -198,6 +226,25 @@ export function illuminate(s) {
     readings: () => meter(sources, panels, target),
   };
 }
+const luma = V(0.2126, 0.7152, 0.0722);
+// Incident reading at the face with the receptor turned toward the camera.
+function incident(s) {
+  const { sources, readings } = illuminate(s),
+    target = face(s),
+    view = at(s.camera).sub(target).normalize();
+  return readings().reduce((sum, { signal }, i) => {
+    const facing = sources[i].position.clone().sub(target).normalize().dot(view);
+    return sum + signal * Math.max(0, 0.35 + 0.65 * facing);
+  }, 0);
+}
+let reference;
+export function meteredEV(s) {
+  const light = incident(s) * exposure({ ...s.camera, ev: 0 });
+  if (!(light > 0)) return null;
+  const standard = setup();
+  reference ??= incident(standard) * exposure(standard.camera);
+  return clamp(Math.round(10 * Math.log2(reference / light)) / 10, -5, 5);
+}
 
 // Flat incident receptor turned toward each source. Readings isolate direct
 // contributions, including panel occlusion, before the camera tone curve.
@@ -212,6 +259,6 @@ function meter(lights, panels, target) {
       const cos = target.clone().sub(p).normalize().dot(normal);
       sum.addScaledVector(light.flux(target, p), Math.max(0, cos) / N);
     }
-    return { name: light.name, signal: sum.dot(V(0.2126, 0.7152, 0.0722)) };
+    return { name: light.name, signal: sum.dot(luma) };
   });
 }

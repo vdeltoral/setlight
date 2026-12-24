@@ -365,7 +365,13 @@ export class Studio {
         g.quaternion.copy(rotate(o));
       }
     }
-    for (; i < this.lamps.length; i++) this.lamps[i].intensity = 0;
+    // Every visible lamp costs time on every pixel, even at zero. Step the
+    // number in use so that turning one light on rarely rebuilds the shaders.
+    const budget = i <= 4 ? 4 : i <= 8 ? 8 : 12;
+    this.lamps.forEach((lamp, n) => {
+      if (n >= i) lamp.intensity = 0;
+      lamp.visible = n < budget;
+    });
     for (const [id, g] of this.parts)
       if (!present.has(id)) {
         dispose(g);

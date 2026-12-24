@@ -1,10 +1,35 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
+// Each section starts from a fresh browser. With no argument, run them all, a
+// few at a time. Motion is timed, so it runs once the others have finished.
+const names = ["exposure", "aim", "studio", "scene", "files", "capture", "links", "layout", "motion"];
+const section = process.argv[2];
+if (!section) {
+  const run = (name) =>
+    new Promise((done) => {
+      const child = spawn(process.execPath, [import.meta.filename, name], { stdio: "inherit" });
+      child.on("exit", (code) => done(code ? name : null));
+    });
+  const queue = names.slice(0, -1),
+    failed = [];
+  await Promise.all(
+    Array.from({ length: 5 }, async () => {
+      while (queue.length) failed.push(await run(queue.shift()));
+    }),
+  );
+  failed.push(await run("motion"));
+  const bad = failed.filter(Boolean);
+  if (bad.length) console.error("Failed: " + bad.join(", "));
+  process.exit(bad.length ? 1 : 0);
+}
+assert.ok(names.includes(section), "Unknown section " + section);
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const server = createServer((req, res) => {
@@ -17,7 +42,12 @@ const server = createServer((req, res) => {
   res.end(readFileSync("index.html"));
 });
 const errors = [];
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const context = await browser.newContext({
+  viewport: { width: 1440, height: 900 },
+  reducedMotion: "reduce",
+  permissions: ["clipboard-read", "clipboard-write"],
+});
+const page = await context.newPage();
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => {
   if (m.type() === "error") errors.push(m.text().slice(0, 400));
@@ -361,7 +391,7 @@ async function studioInteractions() {
   await right("#photo");
   await menuItem("Show grid");
   assert.ok(await el("#thirds").isVisible());
-  await btn("Composition grid");
+  await press("t");
   await el("[data-id=model]").focus();
   await press("Shift+F10");
   await menuItem("On a stool");
@@ -413,192 +443,346 @@ async function output(name, selector) {
   await (await event).saveAs(dest);
   return readFileSync(dest);
 }
+async function shotPixels() {
+  return page.evaluate(async () => {
+    const img = document.querySelector("#shots .shot:last-child img");
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = c.height = 32;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0, 32, 32);
+    const data = ctx.getImageData(0, 0, 32, 32).data;
+    return data.reduce((a, b) => a + b) / data.length;
+  });
+}
+// Frame pacing sets how the lens is sampled, so finished renders differ slightly.
+const near = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 0.1, a + " differs from " + b));
+async function capture() {
+  // Shots keep the setup, survive a reload, compare and can be restored.
+  await number("Output", 30);
+  await press("n");
+  await el("#shots .shot").waitFor();
+  assert.ok((await shotPixels()) > 64);
+  await btn("Reset preset");
+  await btn("Save shot");
+  await el("#shots .shot >> nth=1").waitFor();
+  await page.reload();
+  await el("body.ready").waitFor();
+  await btn("Shots 2");
+  await btn("Shot 1");
+  assert.equal((await read()).gear[0].power, 30);
+  await press("Meta+z");
+  assert.equal((await read()).gear[0].power, 85);
+  await btn("Actions for Shot 1");
+  await role("menuitem", "Compare").click();
+  await el("#wipe").waitFor();
+  await btn("Compare");
+  await btn("Actions for Shot 1");
+  await role("menuitem", "Rename").click();
+  await el("#dialog input").fill("Low key");
+  await press("Enter");
+  await role("button", "Low key").waitFor();
+  await btn("Actions for Low key");
+  await role("menuitem", "Delete").click();
+  assert.equal(await el("#shots .shot").count(), 1);
+  await click("#toast button");
+  assert.equal(await el("#shots .shot").count(), 2);
+  // Solo leaves one light on and never changes the setup.
+  await stable();
+  const all = await pixels();
+  const saved = await read();
+  await press("s");
+  const solo = await pixels();
+  assert.ok(solo[0] < all[0] - 0.3, "Solo must remove the other light");
+  assert.deepEqual(await read(), saved);
+  await press("s");
+  near(await pixels(), all);
+  // Mirroring twice returns the original.
+  await press("m");
+  assert.equal((await read()).gear[0].x, -saved.gear[0].x);
+  await press("m");
+  const back = await read();
+  assert.ok(Math.abs(back.gear[0].yaw - saved.gear[0].yaw) < 1e-9);
+  assert.equal(back.model.yaw, saved.model.yaw);
+  // Overlays recolor the view and leave the histogram and captures alone.
+  const plain = await pixels();
+  await press("e");
+  assert.ok(await el("#legend").isVisible());
+  assert.notDeepEqual(await pixels(), plain);
+  await press("e");
+  await press("e");
+  assert.ok(await el("#legend").isHidden());
+  near(await pixels(), plain);
+  // Aperture changes the blur, focus follows the eyes until it is set by hand.
+  await select("camera");
+  await btn("Black and white");
+  const gray = await pixels();
+  assert.ok(Math.max(...gray) - Math.min(...gray) < 1);
+  await btn("Black and white");
+  await number("Exposure", -3);
+  await btn("Auto exposure");
+  assert.ok(Math.abs((await read()).camera.ev) < 0.6);
+  assert.equal((await read()).camera.focus, 0);
+  await number("Focus distance", 2);
+  assert.equal((await read()).camera.focus, 2);
+  await btn("Focus on eyes");
+  assert.equal((await read()).camera.focus, 0);
+  // Drag a label, and double-click a slider for its default.
+  await select("key");
+  await drag("#fields .slide:has([aria-label=Output]) .scrub", -40, 0);
+  assert.ok((await read()).gear[0].power < 80);
+  await el("#fields input[type=range][aria-label=Size]").dblclick({ position: { x: 5, y: 9 } });
+  assert.equal((await read()).gear[0].size, 100);
+  console.log("Shots, solo, mirror, overlays, focus, auto exposure and label dragging passed");
+}
+async function links() {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const home = "http://127.0.0.1:" + server.address().port + "/";
+  await page.goto(home);
+  await el("body.ready").waitFor();
+  await number("Output", 42);
+  await btn("Export");
+  await role("menuitem", "Copy link").click();
+  await el("#toast").waitFor();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(link, /#s=[\w-]+$/);
+  const mine = await read();
+  await btn("Reset preset");
+  const own = await read();
+  await page.goto("about:blank");
+  await page.goto(link);
+  await el("body.ready").waitFor();
+  await page.waitForFunction(() => location.hash === "");
+  assert.equal(await role("spinbutton", "Output").inputValue(), "42");
+  assert.deepEqual(await read(), own, "Opening a link must not replace the saved setup");
+  await number("Size", 90);
+  assert.equal((await read()).gear[0].power, 42);
+  assert.equal(mine.gear[0].power, 42);
+  await page.goto("about:blank");
+  await page.goto(home + "#preset=window");
+  await el('[data-key=window][aria-pressed="true"]').waitFor();
+  await page.goto("about:blank");
+  await page.goto(home + "#s=AAAA");
+  await el("#dialog[open]").waitFor();
+  await btn("Close");
+  // Lose the graphics context and recover without a reload.
+  await stable();
+  for (const q of ["#photo", "#room canvas"])
+    await page.evaluate(async (q) => {
+      const lose = document.querySelector(q).getContext("webgl2").getExtension("WEBGL_lose_context");
+      lose.loseContext();
+      await new Promise((ok) => setTimeout(ok, 120));
+      lose.restoreContext();
+      await new Promise((ok) => setTimeout(ok, 200));
+    }, q);
+  assert.ok((await pixels())[0] > 20);
+  errors.splice(0, errors.length, ...errors.filter((e) => !/context/i.test(e)));
+  console.log("Shared links, preset links, invalid links and graphics recovery passed");
+}
+const sections = {
+  motion: lightingMotion,
+  aim: aimControls,
+  studio: studioInteractions,
+  async exposure() {
+    const first = await pixels();
+    await btn("Histogram and light meter");
+    assert.ok(await el(".meter canvas").isVisible());
+    assert.match(await el(".meter").textContent(), /Strongest direct light = 0 EVKey light0.0 EV/);
+    await press("Escape");
+    assert.ok(first[0] > 40 && first[2] > 20);
+    await number("Output", 15);
+    const dim = await pixels();
+    assert.ok(dim[0] < first[0] - 10);
+    await press("Control+Meta+z");
+    assert.equal((await read()).gear[0].power, 85);
+    await press("Meta+Shift+z");
+    assert.equal((await read()).gear[0].power, 15);
+    await btn("Reset preset");
+    assert.equal((await read()).gear[0].power, 85);
+    await press("Meta+z");
+    assert.equal((await read()).gear[0].power, 15);
+    await press("Meta+Shift+z");
+    await number("Temperature", 2400);
+    const warm = await pixels();
+    assert.ok(warm[2] < first[2]);
+    await btn("Strobe");
+    await choose("Power", "1/8");
+    assert.equal((await read()).gear[0].stops, 3);
+    await btn("Reset preset");
+    await btn("Turn off Key light");
+    await btn("Turn off Rim light");
+    assert.deepEqual(await pixels(), [0, 0, 0]);
+    await btn("Reset preset");
+    console.log("Exposure, source controls, history and reset passed");
+  },
+  async scene() {
+    await drag("#room .knob.y", 0, -50);
+    assert.ok((await read()).gear[0].y > 7);
+    await press("Meta+z");
+    assert.equal((await read()).gear[0].y, 6.85);
+    await drag("#room .hub", 45, 15, "Alt");
+    assert.equal((await read()).gear[0].track, false);
+    await btn("Rotate");
+    await el("#room .ring").first().waitFor();
+    assert.equal(await el("#room .ring").count(), 3);
+    await btn("Move");
+    await btn("Reset preset");
+    await drag("#room .knob.x", 50, 0);
+    assert.ok((await read()).gear[0].x > -3.5);
+    await btn("Reset preset");
+    await select("camera");
+    await number("Focal length", 12);
+    assert.equal((await read()).camera.lens, 12);
+    await number("Focal length", 200);
+    await choose("Sensor", "Micro Four Thirds");
+    await btn("Full body");
+    assert.ok((await read()).camera.z > 50);
+    await btn("Landscape");
+    await stable();
+    assert.ok(await el("#photo").evaluate((n) => n.width > n.height));
+    await btn("Transform");
+    await number("Y position", -1);
+    assert.ok((await read()).camera.y > 0);
+    await btn("Reset preset");
+    await select("model");
+    await choose("Pose", "On a stool");
+    assert.equal((await read()).model.pose, "stool");
+    await choose("Pose", "On the floor");
+    await btn("Framing");
+    await role("menuitem", "Full body").click();
+    assert.equal((await read()).camera.frame, "full");
+    await select("paper");
+    await btn("Paper #334360");
+    assert.equal((await read()).paper.color, "#334360");
+    await btn("Paper color");
+    await el(".hex").fill("#d0f5b2");
+    await el(".hex").press("Enter");
+    await press("Escape");
+    assert.equal((await read()).paper.color, "#d0f5b2");
+    await add("Reflector");
+    await choose("Surface", "Gold");
+    await add("V-flat");
+    await btn("Black");
+    await btn("Transform");
+    await number("Tilt", 46);
+    await number("X position", 4);
+    await add("Softbox");
+    await number("Rated power", 500);
+    const last = await read();
+    assert.equal(last.gear[2].finish, "gold");
+    assert.equal(last.gear[3].tilt, 46);
+    assert.equal(last.gear[4].watts, 500);
+    console.log("Gizmos, sensor, framing, pose, paper, panels and multiple lights passed");
+  },
+  async files() {
+    await add("Flag");
+    await btn("Duplicate");
+    await btn("Remove");
+    for (let i = 0; i < 12; i++) await add("Flag");
+    const before = await positions();
+    await page.evaluate(() => (document.querySelector("#list").scrollTop = 10000));
+    assert.deepEqual(await positions(), before);
+    assert.ok(await el("#list").evaluate((el) => el.scrollHeight > el.clientHeight));
+    await page.reload();
+    await stable();
+    assert.equal(await el("#list .object").count(), 18);
+    await btn("Reset preset");
+    await btn("Capture or clear reference");
+    await press("t");
+    assert.ok(await el("#thirds").isVisible());
+    assert.ok(await el("#wipe").isVisible());
+    await btn("Compare");
+    await press("t");
+    await btn("Expand camera");
+    assert.ok(await el("#room").isHidden());
+    await btn("Split view");
+    assert.ok(await el("#room").isVisible());
+    const data = await output("setup.setlight", "Setup file");
+    assert.equal(JSON.parse(data).version, 1);
+    await click("[data-key=window]");
+    await el("#import").setInputFiles("tests/.cache/setup.setlight");
+    await stable();
+    assert.equal((await read()).preset, "soft");
+    await el("#import").setInputFiles({
+      name: "bad.json",
+      mimeType: "application/json",
+      buffer: Buffer.from("{}"),
+    });
+    await el("#dialog[open]").waitFor();
+    await btn("Close");
+    assert.equal((await read()).preset, "soft");
+    console.log("Overflow, autosave, compare, views, file import and export passed");
+  },
+  async capture() {
+    const image = await output("photo.png", "Camera image");
+    assert.equal(image.readUInt32BE(20), 2048);
+    const sheet = await output("sheet.png", "Setup sheet");
+    assert.equal(sheet.readUInt32BE(16), 1920);
+    console.log("High resolution image and setup sheet passed");
+    await capture();
+  },
+  links,
+  async layout() {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    await page.goto("http://127.0.0.1:" + server.address().port + "/");
+    await stable();
+    for (const [width, height] of [
+      [1440, 900],
+      [1280, 760],
+      [1024, 768],
+      [1024, 540],
+      [860, 768],
+      [667, 375],
+      [568, 320],
+      [390, 844],
+      [360, 720],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(160);
+      assert.ok(await el("#room").evaluate((el) => el.clientHeight >= 140), width + " room height");
+      assert.deepEqual(await el(".rotation .dial-cell:visible .dial-name").allTextContents(), [
+        "Pan",
+        "Tilt",
+        "Roll",
+      ]);
+      if (width === 568) {
+        await select("camera");
+        await redraw();
+        const mm = Number(await role("slider", "Studio zoom").getAttribute("aria-valuenow"));
+        await drag("[data-control=lens] .dial", 15, 0);
+        assert.ok((await read()).camera.lens > mm);
+        await press("Meta+z");
+        await select("key");
+        await redraw();
+      }
+      assert.ok(await el("#fields").evaluate((el) => el.clientHeight >= 85), width + " inspector height");
+      assert.ok(
+        (await el("#presets").isVisible()) || (await el("#mobile button:last-child").isVisible()),
+        width + " presets",
+      );
+      const over = await page.evaluate(() =>
+        [...document.querySelectorAll("#bar,.bar,#tabs,#fields,#scene")]
+          .filter((n) => n.scrollWidth > n.clientWidth + 2)
+          .map((n) => n.id),
+      );
+      assert.deepEqual(over, [], String(width) + "px " + over.join(","));
+    }
+    await btn("Lighting presets");
+    await role("menuitem", "Floor portrait").click();
+    await click("#mobile button:nth-child(2)");
+    await stable();
+    assert.equal((await read()).model.pose, "floor");
+    console.log("HTTP, mobile switching and layout passed");
+  },
+};
 try {
   mkdirSync("tests/.cache", { recursive: true });
   await page.goto(pathToFileURL(resolve("index.html")).href);
-  const first = await pixels();
-  await btn("Histogram and light meter");
-  assert.ok(await el(".meter canvas").isVisible());
-  assert.match(await el(".meter").textContent(), /Strongest direct light = 0 EVKey light0.0 EV/);
-  await press("Escape");
-  assert.ok(first[0] > 40 && first[2] > 20);
-  await number("Output", 15);
-  const dim = await pixels();
-  assert.ok(dim[0] < first[0] - 10);
-  await press("Control+Meta+z");
-  assert.equal((await read()).gear[0].power, 85);
-  await press("Meta+Shift+z");
-  assert.equal((await read()).gear[0].power, 15);
-  await btn("Reset preset");
-  assert.equal((await read()).gear[0].power, 85);
-  await press("Meta+z");
-  assert.equal((await read()).gear[0].power, 15);
-  await press("Meta+Shift+z");
-  await number("Temperature", 2400);
-  const warm = await pixels();
-  assert.ok(warm[2] < first[2]);
-  await btn("Strobe");
-  await choose("Power", "1/8");
-  assert.equal((await read()).gear[0].stops, 3);
-  await btn("Reset preset");
-  await btn("Turn off Key light");
-  await btn("Turn off Rim light");
-  assert.deepEqual(await pixels(), [0, 0, 0]);
-  await btn("Reset preset");
-  console.log("Exposure, source controls, history and reset passed");
-  await lightingMotion();
-  await aimControls();
-  await studioInteractions();
-  await drag("#room .knob.y", 0, -50);
-  assert.ok((await read()).gear[0].y > 7);
-  await press("Meta+z");
-  assert.equal((await read()).gear[0].y, 6.85);
-  await drag("#room .hub", 45, 15, "Alt");
-  assert.equal((await read()).gear[0].track, false);
-  await btn("Rotate");
-  await el("#room .ring").first().waitFor();
-  assert.equal(await el("#room .ring").count(), 3);
-  await btn("Move");
-  await btn("Reset preset");
-  await drag("#room .knob.x", 50, 0);
-  assert.ok((await read()).gear[0].x > -3.5);
-  await btn("Reset preset");
-  await select("camera");
-  await number("Focal length", 12);
-  assert.equal((await read()).camera.lens, 12);
-  await number("Focal length", 200);
-  await choose("Sensor", "Micro Four Thirds");
-  await btn("Full body");
-  assert.ok((await read()).camera.z > 50);
-  await btn("Landscape");
-  await stable();
-  assert.ok(await el("#photo").evaluate((n) => n.width > n.height));
-  await btn("Transform");
-  await number("Y position", -1);
-  assert.ok((await read()).camera.y > 0);
-  await btn("Reset preset");
-  await select("model");
-  await choose("Pose", "On a stool");
-  assert.equal((await read()).model.pose, "stool");
-  await choose("Pose", "On the floor");
-  await btn("Framing");
-  await role("menuitem", "Full body").click();
-  assert.equal((await read()).camera.frame, "full");
-  await select("paper");
-  await btn("Paper #334360");
-  assert.equal((await read()).paper.color, "#334360");
-  await btn("Paper color");
-  await el(".hex").fill("#d0f5b2");
-  await el(".hex").press("Enter");
-  await press("Escape");
-  assert.equal((await read()).paper.color, "#d0f5b2");
-  await add("Reflector");
-  await choose("Surface", "Gold");
-  await add("V-flat");
-  await btn("Black");
-  await btn("Transform");
-  await number("Tilt", 46);
-  await number("X position", 4);
-  await add("Softbox");
-  await number("Rated power", 500);
-  const last = await read();
-  assert.equal(last.gear[2].finish, "gold");
-  assert.equal(last.gear[3].tilt, 46);
-  assert.equal(last.gear[4].watts, 500);
-  console.log("Gizmos, sensor, framing, pose, paper, panels and multiple lights passed");
-  await btn("Duplicate");
-  await btn("Remove");
-  for (let i = 0; i < 9; i++) await add("Flag");
-  const before = await positions();
-  await page.evaluate(() => (document.querySelector("#list").scrollTop = 10000));
-  assert.deepEqual(await positions(), before);
-  assert.ok(await el("#list").evaluate((el) => el.scrollHeight > el.clientHeight));
-  await page.reload();
-  await stable();
-  assert.equal(await el("#list .object").count(), 17);
-  await btn("Reset preset");
-  await btn("Capture or clear reference");
-  await btn("Composition grid");
-  assert.ok(await el("#thirds").isVisible());
-  assert.ok(await el("#wipe").isVisible());
-  await btn("Compare");
-  await btn("Composition grid");
-  await btn("Expand camera");
-  assert.ok(await el("#room").isHidden());
-  await btn("Split view");
-  assert.ok(await el("#room").isVisible());
-  const data = await output("setup.setlight", "Setup file");
-  assert.equal(JSON.parse(data).version, 1);
-  await click("[data-key=window]");
-  await el("#import").setInputFiles("tests/.cache/setup.setlight");
-  await stable();
-  assert.equal((await read()).preset, "soft");
-  await el("#import").setInputFiles({
-    name: "bad.json",
-    mimeType: "application/json",
-    buffer: Buffer.from("{}"),
-  });
-  await el("#dialog[open]").waitFor();
-  await btn("Close");
-  assert.equal((await read()).preset, "soft");
-  console.log("Overflow, autosave, compare, views, file import and export passed");
-  const image = await output("photo.png", "Camera image");
-  assert.equal(image.readUInt32BE(20), 2048);
-  const sheet = await output("sheet.png", "Setup sheet");
-  assert.equal(sheet.readUInt32BE(16), 1920);
-  console.log("High resolution image and setup sheet passed");
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  await page.goto("http://127.0.0.1:" + server.address().port + "/");
-  await stable();
-  for (const [width, height] of [
-    [1440, 900],
-    [1280, 760],
-    [1024, 768],
-    [1024, 540],
-    [860, 768],
-    [667, 375],
-    [568, 320],
-    [390, 844],
-    [360, 720],
-  ]) {
-    await page.setViewportSize({ width, height });
-    await page.waitForTimeout(160);
-    assert.ok(await el("#room").evaluate((el) => el.clientHeight >= 140), width + " room height");
-    assert.deepEqual(await el(".rotation .dial-cell:visible .dial-name").allTextContents(), [
-      "Pan",
-      "Tilt",
-      "Roll",
-    ]);
-    if (width === 568) {
-      await select("camera");
-      await redraw();
-      const mm = Number(await role("slider", "Studio zoom").getAttribute("aria-valuenow"));
-      await drag("[data-control=lens] .dial", 15, 0);
-      assert.ok((await read()).camera.lens > mm);
-      await press("Meta+z");
-      await select("key");
-      await redraw();
-    }
-    assert.ok(await el("#fields").evaluate((el) => el.clientHeight >= 85), width + " inspector height");
-    assert.ok(
-      (await el("#presets").isVisible()) || (await el("#mobile button:last-child").isVisible()),
-      width + " presets",
-    );
-    const over = await page.evaluate(() =>
-      [...document.querySelectorAll("#bar,.bar,#tabs,#fields,#scene")]
-        .filter((n) => n.scrollWidth > n.clientWidth + 2)
-        .map((n) => n.id),
-    );
-    assert.deepEqual(over, [], String(width) + "px " + over.join(","));
-  }
-  await btn("Lighting presets");
-  await role("menuitem", "Floor portrait").click();
-  await click("#mobile button:nth-child(2)");
-  await stable();
-  assert.equal((await read()).model.pose, "floor");
+  await el("body.ready").waitFor();
+  await sections[section]();
   assert.deepEqual(errors, []);
-  console.log("HTTP, mobile switching and layout passed");
 } finally {
   if (errors.length) console.error(errors.slice(0, 4));
   await browser.close();

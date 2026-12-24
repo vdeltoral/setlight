@@ -76,6 +76,10 @@ export const presets = {
   white: "High key",
   floor: "Floor portrait",
   window: "Window blinds",
+  loop: "Loop",
+  butterfly: "Butterfly",
+  short: "Short light",
+  silhouette: "Silhouette",
   single: "One light",
 };
 export const apertures = [1, 1.2, 1.4, 1.8, 2, 2.8, 4, 5.6, 8, 11, 16, 22];
@@ -109,6 +113,51 @@ export const axes = (o) => {
     up: V(0, 1, 0).applyQuaternion(q),
   };
 };
+// The camera focuses on the nearer eye unless a distance is set. Both are
+// measured along the lens axis, like the marks on a focus ring.
+export const minCameraFocus = 0.8;
+export function cameraFocus(s) {
+  const c = s.camera;
+  if (c.focus) return c.focus;
+  const { forward } = axes(c),
+    scale = modelScale(s.model),
+    q = rotate(s.model);
+  const depth = POSES[s.model.pose].eyes.map((eye) =>
+    eye.clone().multiplyScalar(scale).applyQuaternion(q).add(at(s.model)).sub(at(c)).dot(forward),
+  );
+  const near = Math.min(...depth);
+  return near > 0 ? clamp(near, minCameraFocus, maxFocus) : maxFocus;
+}
+const MM = 304.8;
+export const apertureRadius = (c) => c.lens / c.f / 2 / MM;
+export function depthOfField(s) {
+  const c = s.camera,
+    f = c.lens,
+    d = cameraFocus(s) * MM,
+    blur = 0.03 / optics(c).crop,
+    hyperfocal = (f * f) / (c.f * blur) + f;
+  return [
+    (d * (hyperfocal - f)) / (hyperfocal + d - 2 * f) / MM,
+    d < hyperfocal ? (d * (hyperfocal - f)) / (hyperfocal - d) / MM : Infinity,
+  ];
+}
+export function mirror(s) {
+  for (const o of [s.camera, s.model, ...s.gear]) {
+    o.x = -o.x || 0;
+    o.yaw = -o.yaw || 0;
+    o.roll = -o.roll || 0;
+    if (o.boom) o.boom = -o.boom;
+    if (o.aim) o.aim.x = -o.aim.x || 0;
+  }
+  return constrain(s);
+}
+export const isolate = (s, id) =>
+  id
+    ? {
+        ...s,
+        gear: s.gear.map((o) => (o.type === "light" && o.id !== id ? { ...o, enabled: false } : o)),
+      }
+    : s;
 export function point(o, direction) {
   if (direction.length() < 1e-6) return;
   const horizontal = Math.hypot(direction.x, direction.z);
@@ -349,6 +398,8 @@ export function setup(key = "soft") {
     f: 4,
     shutter: 125,
     wb: 5600,
+    focus: 0,
+    mono: false,
   };
   const paper = { type: "paper", id: "paper", color: "#949494", width: 11, length: 11 };
   const k = light("key", "Key light", "octa", -3.5, 6.85, 8.55, 85, 5200);
@@ -426,6 +477,39 @@ export function setup(key = "soft") {
       model.yaw = -24;
       s.gear = [k, fill];
       break;
+    case "loop":
+      Object.assign(k, { x: -2.6, y: 7.3, z: 9.4, mod: "softbox", power: 100 });
+      Object.assign(r, { power: 22 });
+      model.yaw = 6;
+      s.gear = [k, r];
+      break;
+    case "butterfly":
+      Object.assign(k, { x: 0, y: 8.5, z: 9, mod: "dish", power: 62, boom: 3.3 });
+      Object.assign(r, { name: "Background light", x: 2.6, y: 2.6, z: 2.4, mod: "softbox", power: 34 });
+      Object.assign(r, { track: false, yaw: -150, tilt: 24 });
+      model.yaw = 0;
+      paper.color = "#dad9d4";
+      s.gear = [k, r];
+      break;
+    case "short":
+      Object.assign(k, { x: 4.2, y: 6.9, z: 7.3, power: 100 });
+      model.yaw = 32;
+      paper.color = "#525256";
+      flat.finish = "black";
+      flat.x = -3.45;
+      flat.yaw = 110;
+      s.gear = [k, flat];
+      break;
+    case "silhouette":
+      Object.assign(k, { name: "Background left", x: -3.6, y: 5.6, z: 3, mod: "softbox", power: 100 });
+      Object.assign(r, { name: "Background right", x: 3.6, y: 5.6, z: 3, mod: "softbox", power: 100 });
+      Object.assign(k, { track: false, yaw: 128, kelvin: 5600 });
+      Object.assign(r, { track: false, yaw: -128, kelvin: 5600 });
+      model.yaw = 78;
+      camera.ev = -0.8;
+      paper.color = "#ffffff";
+      s.gear = [k, r];
+      break;
     case "single":
       s.gear = [k];
       model.yaw = 0;
@@ -434,6 +518,11 @@ export function setup(key = "soft") {
       break;
   }
   return frame(s, shot);
+}
+const originals = new Map();
+export function isPristine(s) {
+  if (!originals.has(s.preset)) originals.set(s.preset, JSON.stringify(setup(s.preset)));
+  return JSON.stringify(s) === originals.get(s.preset);
 }
 // Approximate black-body tint relative to the camera's white balance.
 export function temperature(k) {

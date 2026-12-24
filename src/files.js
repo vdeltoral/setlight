@@ -20,6 +20,7 @@ import {
   beamAngle,
   isSnoot,
   focusDistance,
+  cameraFocus,
   minFocus,
   maxFocus,
   aimPoint,
@@ -68,7 +69,9 @@ function parseObject(o, template) {
   const out = {};
   for (const key of Object.keys(template)) {
     const v =
-      o[key] === undefined && ["height", "aim", "beam", "focus"].includes(key) ? template[key] : o[key];
+      o[key] === undefined && ["height", "aim", "beam", "focus", "mono"].includes(key)
+        ? template[key]
+        : o[key];
     if (key === "aim") {
       check(v === null || (!o.track && typeof v === "object" && !Array.isArray(v)));
       out.aim = v === null ? null : parseObject(v, { x: 0, y: 0, z: 0 });
@@ -103,7 +106,7 @@ export function loadSetup(text) {
   check(Number.isSafeInteger(data.next) && data.next >= 1 && data.next < 1e9);
   const s = setup(data.preset);
   s.next = data.next;
-  s.title = data.title;
+  s.title = data.title || s.title;
   for (const key of ["model", "paper", "camera"]) {
     s[key] = parseObject(data[key], s[key]);
     check(s[key].id === key);
@@ -117,6 +120,36 @@ export function loadSetup(text) {
   check(new Set(objects(s).map((o) => o.id)).size === objects(s).length);
   if (data.model.height === undefined && s.camera.frame) frame(s, s.camera.frame);
   return constrain(s);
+}
+// Setups travel in the link itself, so nothing is uploaded.
+const pipe = (blob, stream) => blob.stream().pipeThrough(stream);
+export async function encodeSetup(s) {
+  const bytes = new Uint8Array(
+    await new Response(
+      pipe(new Blob([JSON.stringify(s)]), new CompressionStream("deflate-raw")),
+    ).arrayBuffer(),
+  );
+  return btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+}
+export async function decodeSetup(code) {
+  check(code.length < 100000);
+  const bytes = Uint8Array.from(atob(code.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
+  const reader = pipe(new Blob([bytes]), new DecompressionStream("deflate-raw"))
+    .pipeThrough(new TextDecoderStream())
+    .getReader();
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return loadSetup(text);
+    text += value;
+    if (text.length >= 100000) {
+      reader.cancel();
+      check(false);
+    }
+  }
 }
 export function download(blob, name) {
   const url = URL.createObjectURL(blob),
@@ -217,6 +250,7 @@ export function sheet(s, photo) {
       "ISO " + c.iso,
       c.wb + " K",
       c.ev + " EV",
+      "Focus " + foot(cameraFocus(s)),
     ].join("    "),
     70,
     1142,

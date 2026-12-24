@@ -49,6 +49,10 @@ const paths = {
   histogram: "M3 3v17h18M7 16v-5m4 5V6m4 10V8m4 8v-3",
   layout: "M2 4h20v16H2zM12 4v16",
   adjust: "M3 7h3m4 0h11M3 17h11m4 0h3M6 4h4v6H6zM14 14h4v6h-4z",
+  solo: "M4 3h16v18H4zM15.5 8.8C15 7.6 13.700 7 12 7c-2 0-3.500.9-3.500 2.500 0 3.600 7 1.500 7 5 0 1.600-1.500 2.500-3.500 2.500-1.800 0-3.100-.7-3.600-2",
+  mirror: "M12 2v20M9 6v12H3zM15 6v12h6z",
+  link: "M10 14a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l1-1",
+  edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
   bolt: "M14 2 4 14h7l-1 8 10-12h-7z",
 };
 export function icon(name, size = 17) {

@@ -16,6 +16,7 @@ import {
   toggleFocus,
 } from "./setup.js";
 import { save } from "./files.js";
+import { MAC } from "./keys.js";
 
 const runButton = (b, title, glyph, key) => [() => b.click(), title, glyph, b.disabled, key];
 const position = (el) => {
@@ -26,7 +27,11 @@ const position = (el) => {
 export function installMenus(api, room, inspector, actions) {
   const {
     angle,
-    grid,
+    toggleGrid,
+    showGrid,
+    shotItems,
+    saveShot,
+    shots,
     reference,
     compare,
     exportFile,
@@ -131,6 +136,9 @@ export function installMenus(api, room, inspector, actions) {
       items.push(
         null,
         [() => api.edit(() => (o.enabled = !o.enabled)), o.enabled ? "Turn off" : "Turn on", "power"],
+        ...(o.type === "light"
+          ? [[() => api.toggleSolo(o.id), api.solo() === o.id ? "End solo" : "Solo", "solo", false, "S"]]
+          : []),
         [api.duplicate, "Duplicate", "copy", full, "⇧D"],
         [api.remove, "Remove", "trash", false, "⌫"],
       );
@@ -233,7 +241,7 @@ export function installMenus(api, room, inspector, actions) {
         [() => inspect("camera"), "Camera settings", "adjust"],
         ...framing(),
         null,
-        runButton(grid, $("#thirds").hasAttribute("hidden") ? "Show grid" : "Hide grid", "grid", "T"),
+        [toggleGrid, showGrid() ? "Hide grid" : "Show grid", "grid", false, "T"],
         runButton(
           reference,
           $("#reference canvas").dataset.saved ? "Clear reference" : "Capture reference",
@@ -244,6 +252,15 @@ export function installMenus(api, room, inspector, actions) {
         null,
         ...exports(),
       ]);
+    if (target.closest("#shots")) {
+      const shot = shots.items.find((s) => s.id === target.closest(".shot")?.dataset.shot);
+      return show(
+        anchor,
+        p,
+        shot?.name || "Shots",
+        shot ? shotItems(shot) : [[saveShot, "Save shot", "plus", false, "N"]],
+      );
+    }
     if (target.closest("#strip")) {
       const preset = target.closest(".preset")?.dataset.key;
       const items = preset
@@ -284,7 +301,11 @@ export function installMenus(api, room, inspector, actions) {
     "pointerdown",
     (e) => {
       handled = null;
-      if (!eligible(e) || !e.target.closest("#room") || (e.button !== 2 && !(e.ctrlKey && e.button === 0)))
+      if (
+        !eligible(e) ||
+        !e.target.closest("#room") ||
+        (e.button !== 2 && !(MAC && e.ctrlKey && e.button === 0))
+      )
         return;
       secondary = { id: e.pointerId, x: e.clientX, y: e.clientY, target: e.target, moved: false };
     },

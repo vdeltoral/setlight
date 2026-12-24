@@ -14,7 +14,7 @@ export function meter(trigger, photo) {
   const title = heading("histogram", "Histogram");
   const close = button("close", "", () => dismiss(true), "Close");
   const draw = () => {
-    read.drawImage(photo.canvas, 0, 0, input.width, input.height);
+    photo.clean(() => read.drawImage(photo.canvas, 0, 0, input.width, input.height));
     const a = read.getImageData(0, 0, input.width, input.height).data;
     const sums = Array.from({ length: 3 }, () => new Uint32Array(256));
     let lo = 0,

@@ -16,6 +16,9 @@ import {
   frame,
   frames,
   constrain,
+  isolate,
+  isPristine,
+  mirror,
   isos,
   shutters,
   apertures,
@@ -40,9 +43,12 @@ import {
   error,
   dismiss,
   spacer,
+  toast,
   $,
 } from "./ui.js";
-import { fileName, save, loadSetup, download, canvasBlob, sheet } from "./files.js";
+import { fileName, save, loadSetup, download, canvasBlob, sheet, encodeSetup, decodeSetup } from "./files.js";
+import { Shots, LIMIT } from "./shots.js";
+import { keys } from "./keys.js";
 
 const AUTO = "setlight.document.1";
 function restore() {
@@ -68,7 +74,10 @@ let id = state().gear[0]?.id || "model",
   unit = "ft",
   view = "both",
   smallView = "set",
-  busy = false;
+  busy = false,
+  solo = null,
+  quality = 1;
+const shots = new Shots();
 const selected = () => find(state(), id);
 const length = (ft) =>
   unit === "m"
@@ -86,6 +95,9 @@ const api = {
   snap: () => snap,
   mode: () => mode,
   length,
+  solo: () => solo,
+  toggleSolo,
+  visible: () => isolate(state(), solo),
   unit: () => unit,
   camera: () => photo.camera,
   select,
@@ -105,11 +117,11 @@ const api = {
 function refreshHistory() {
   undo.disabled = !doc.past.length;
   redo.disabled = !doc.future.length;
-  reset.disabled = JSON.stringify(state()) === JSON.stringify(setup(state().preset));
+  reset.disabled = isPristine(state());
 }
 function recalc() {
   request = 0;
-  const s = state();
+  const s = isolate(state(), solo);
   studio.set(s);
   room.dirty();
   photo.set(s, true);
@@ -146,6 +158,7 @@ function edit(fn) {
 }
 function redraw(resetScroll = false) {
   if (!selected()) id = state().gear[0]?.id || "model";
+  if (solo && !find(state(), solo)) solo = null;
   $("#title").value = state().title;
   document.title = state().title + " · Setlight";
   inspector.render(resetScroll);
@@ -162,15 +175,20 @@ function historyMove(undo) {
   persist();
   redraw();
 }
-function load(s) {
+function load(s, how = edit) {
   api.tools.hide();
   mode = "move";
-  edit(() => {
+  solo = null;
+  how(() => {
     doc.state = s;
     id = s.gear[0]?.id || "model";
   });
   if (view === "set") setView("both");
   angle("room");
+}
+function toggleSolo(next) {
+  solo = solo === next ? null : next;
+  redraw();
 }
 function select(next, quick = true) {
   if (room.fixed === "light" || room.fixed === "focus") angle("room");
@@ -248,7 +266,8 @@ function layoutPhoto() {
     h = w / aspect;
   box.style.width = w + "px";
   box.style.height = h + "px";
-  const ratio = Math.min(Math.max(devicePixelRatio, 1.35), 2, 1440 / Math.max(w, h));
+  $("#scene").style.setProperty("--aspect", aspect);
+  const ratio = quality * Math.min(Math.max(devicePixelRatio, 1.35), 2, 1440 / Math.max(w, h));
   photo.resize(w * ratio, h * ratio);
 }
 function resize() {
@@ -309,7 +328,7 @@ function updateBars() {
   }
   pressed(setMobile, smallView === "set");
   pressed(camMobile, smallView === "monitor");
-  pressed(grid, !$("#thirds").hasAttribute("hidden"));
+  pressed(overlays, showGrid() || !!photo?.view.overlay);
   pressed(compare, !$("#reference").hidden);
   compare.disabled = !$("#reference canvas").dataset.saved;
   pressed(reference, !!$("#reference canvas").dataset.saved);
@@ -337,8 +356,13 @@ function snapshot() {
   }
   canvas.width = orig.width;
   canvas.height = orig.height;
-  canvas.getContext("2d").drawImage(orig, 0, 0);
+  photo.clean(() => canvas.getContext("2d").drawImage(orig, 0, 0));
+  compareReference();
+}
+function compareReference() {
+  const canvas = $("#reference canvas");
   canvas.dataset.saved = "yes";
+  $("#reference").hidden = $("#wipe").hidden = true;
   $("#wipe").value = 50;
   $("#reference").style.clipPath = "inset(0 50% 0 0)";
   pressed(reference, true);
@@ -348,20 +372,24 @@ function snapshot() {
 function shortcuts() {
   const list = node("dl", "shortcuts");
   for (const [title, key] of [
-    ["Undo", "⌘ Z   /   ⌃ ⌘ Z"],
-    ["Redo", "⇧ ⌘ Z"],
-    ["Save setup", "⌘ S"],
-    ["Open setup", "⌘ O"],
+    ["Undo", "⌘Z"],
+    ["Redo", "⇧⌘Z"],
+    ["Save setup", "⌘S"],
+    ["Open setup", "⌘O"],
+    ["Save shot", "N"],
     ["Add equipment", "A"],
-    ["Duplicate", "⇧ D"],
+    ["Duplicate", "⇧D"],
     ["Remove", "Delete"],
+    ["Solo light", "S"],
+    ["Mirror setup", "M"],
     ["Move / Rotate", "G  /  R"],
     ["Aim", "D"],
-    ["Context menu", "Right click / ⇧ F10"],
+    ["Context menu", "Right click / ⇧F10"],
     ["Camera focal length", "−  /  +"],
-    ["Raise or lower", "Shift + drag"],
-    ["Rotate", "Option + drag"],
-    ["Snap to 3 in or 5°", "⌘ + drag"],
+    ["Raise or lower", "⇧ drag"],
+    ["Rotate", "⌥ drag"],
+    ["Snap to 3 in or 5°", "⌘ drag"],
+    ["Reset a slider", "Double-click"],
     ["Nudge", "Arrow keys"],
     ["Orbit", "Drag empty space"],
     ["Pan", "Right drag"],
@@ -370,22 +398,25 @@ function shortcuts() {
     ["Frame selection", "F"],
     ["Camera / Split view", "Space"],
     ["Camera grid", "T"],
+    ["False color / Clipping", "E"],
     ["Capture / Clear reference", "B"],
     ["Compare", "C"],
     ["Cancel drag", "Esc"],
   ])
-    list.append(node("dt", "", title), node("dd", "", key));
+    list.append(node("dt", "", title), node("dd", "", keys(key)));
   dialog("Shortcuts", list);
 }
 async function exportFile(kind) {
   if (busy) return;
   busy = true;
   photo.stop();
-  const s = state(),
+  const s = isolate(state(), solo),
     exp = kind === "sheet",
     p = node("progress", "");
   p.max = 1;
   p.value = 0;
+  const { overlay } = photo.view;
+  photo.view.overlay = 0;
   const d = dialog(exp ? "Setup sheet" : "Camera image", p);
   let canceled = false;
   d.onclose = () => {
@@ -409,6 +440,7 @@ async function exportFile(kind) {
     failed = true;
   } finally {
     busy = false;
+    photo.view.overlay = overlay;
     d.onclose = null;
     d.close();
     layoutPhoto();
@@ -423,6 +455,200 @@ function toggleStrip() {
   stripIcon.setAttribute("aria-label", hidden ? "Show presets" : "Hide presets");
   stripIcon.dataset.tip = stripIcon.getAttribute("aria-label");
 }
+const settled = async () => {
+  if (view === "set") setView("both");
+  const limit = performance.now() + 4000;
+  do await new Promise(requestAnimationFrame);
+  while (photo.engine.busy && performance.now() < limit);
+};
+async function saveShot() {
+  if (busy || saveShot.waiting) return;
+  if (shots.items.length >= LIMIT) {
+    error("Shot limit reached", "Delete a shot to make room for another.");
+    return;
+  }
+  saveShot.waiting = true;
+  try {
+    await settled();
+    const { width, height } = $("#photo"),
+      k = Math.min(1, 720 / Math.max(width, height)),
+      canvas = node("canvas", "");
+    canvas.width = Math.round(width * k);
+    canvas.height = Math.round(height * k);
+    const ctx = canvas.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    photo.clean(() => ctx.drawImage($("#photo"), 0, 0, canvas.width, canvas.height));
+    shots.add(isolate(state(), solo), canvas.toDataURL("image/jpeg", 0.86));
+    setStrip("shots");
+    $("#shots").scrollLeft = 1e6;
+  } catch {
+    error(
+      "Couldn't save shot",
+      "Browser storage is full or unavailable. Delete a shot or save a setup file.",
+    );
+  } finally {
+    saveShot.waiting = false;
+  }
+}
+async function compareShot(shot) {
+  const img = new Image();
+  img.src = shot.image;
+  await img.decode();
+  if (Math.abs(img.width / img.height - optics(state().camera).aspect) > 0.02) {
+    error("Couldn't compare shot", "Match the camera orientation and sensor to the shot.");
+    return;
+  }
+  smallView = "monitor";
+  setView(view === "set" ? "both" : view);
+  const canvas = $("#reference canvas");
+  canvas.width = img.width;
+  canvas.height = img.height;
+  canvas.getContext("2d").drawImage(img, 0, 0);
+  compareReference();
+}
+function renameShot(shot) {
+  const input = node("input", "hex");
+  input.value = shot.name;
+  input.maxLength = 48;
+  input.setAttribute("aria-label", "Shot name");
+  const form = node("form", "rename", input, button(null, "Rename", null, null, "primary"));
+  form.lastChild.type = "submit";
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (input.value.trim()) shots.rename(shot.id, input.value.trim());
+    $("#dialog").close();
+  };
+  dialog("Rename shot", form);
+  input.select();
+}
+const openShot = (shot) => load(structuredClone(shot.setup));
+const shotItems = (shot) => [
+  [() => openShot(shot), "Open", "photo"],
+  [() => compareShot(shot), "Compare", "compare"],
+  [() => renameShot(shot), "Rename", "edit"],
+  [() => save(shot.setup), "Save as file", "save"],
+  null,
+  [
+    () => {
+      const restore = shots.remove(shot.id);
+      toast("Shot deleted", "Undo", restore);
+    },
+    "Delete",
+    "trash",
+  ],
+];
+function drawShots() {
+  const nav = $("#shots"),
+    left = nav.scrollLeft;
+  const tile = button("plus", "Save shot", saveShot, "Save shot  N", "preset save");
+  nav.replaceChildren(tile);
+  for (const shot of shots.items) {
+    const b = button(null, shot.name, () => openShot(shot), null, "preset"),
+      img = node("img", ""),
+      more = menu("more", "", "Actions for " + shot.name, () => shotItems(shot), "more");
+    img.src = shot.image;
+    img.alt = "";
+    img.draggable = false;
+    b.prepend(img);
+    const cell = node("div", "shot", b, more);
+    cell.dataset.shot = shot.id;
+    nav.append(cell);
+  }
+  nav.scrollLeft = left;
+  shotsTab.querySelector("span").textContent = "Shots" + (shots.items.length ? " " + shots.items.length : "");
+}
+function setStrip(tab) {
+  document.body.dataset.strip = tab;
+  pressed(presetsTab, tab === "presets");
+  pressed(shotsTab, tab === "shots");
+  if (document.body.classList.contains("compact")) toggleStrip();
+}
+const linkFor = async (s) => location.href.split("#")[0] + "#s=" + (await encodeSetup(s));
+async function copyLink() {
+  const link = linkFor(state());
+  try {
+    // Safari requires the write to start inside the click.
+    if (window.ClipboardItem)
+      await navigator.clipboard.write([
+        new ClipboardItem({ "text/plain": link.then((text) => new Blob([text], { type: "text/plain" })) }),
+      ]);
+    else await navigator.clipboard.writeText(await link);
+    toast("Link copied");
+  } catch {
+    const input = node("input", "hex");
+    input.readOnly = true;
+    input.value = await link;
+    input.setAttribute("aria-label", "Setup link");
+    dialog("Setup link", node("div", "rename", input));
+    input.select();
+  }
+}
+// Opening a link is one undoable step. It replaces the autosaved setup only
+// after an edit, so a visitor's own work survives looking at someone else's.
+async function openHash() {
+  const [, kind, value] = /^#(s|preset)=([\w-]+)$/.exec(location.hash) || [];
+  if (!kind) return;
+  try {
+    const s = kind === "s" ? await decodeSetup(value) : Object.hasOwn(presets, value) && setup(value);
+    if (!s) return;
+    load(s, (fn) => {
+      doc.end();
+      doc.begin();
+      fn();
+      doc.end();
+      redraw();
+    });
+  } catch {
+    error("Couldn't open link", "The link is incomplete or invalid. Copy it again from the original setup.");
+  } finally {
+    window.history.replaceState(null, "", location.pathname + location.search);
+  }
+}
+const showGrid = () => !$("#thirds").hasAttribute("hidden");
+function toggleGrid() {
+  $("#thirds").toggleAttribute("hidden");
+  updateBars();
+}
+const legends = [
+  null,
+  [
+    ["#5c299e", "Black"],
+    ["#1f5cdb", "Shadow"],
+    ["#40b852", "Mid gray"],
+    ["#f28cad", "Light skin"],
+    ["#fad633", "Highlight"],
+    ["#ed2924", "Clipped"],
+  ],
+  [
+    ["#1f5cdb", "Black"],
+    ["#ed2924", "Clipped"],
+  ],
+];
+function setOverlay(n) {
+  photo.view.overlay = n;
+  photo.repaint();
+  const legend = $("#legend");
+  legend.hidden = !n;
+  legend.replaceChildren(
+    ...(legends[n] || []).map(([color, name]) => {
+      const dot = label("", "sample");
+      dot.style.background = color;
+      return node("span", "", dot, name);
+    }),
+  );
+  updateBars();
+}
+const overlayItems = () => [
+  [toggleGrid, "Composition grid", showGrid() ? "check" : "grid", false, "T"],
+  null,
+  ...["No overlay", "False color", "Clipping"].map((name, n) => [
+    () => setOverlay(n),
+    name,
+    (photo.view.overlay || 0) === n ? "check" : ["photo", "histogram", "adjust"][n],
+    false,
+    n === 1 ? "E" : "",
+  ]),
+];
 const undo = button("undo", "", () => historyMove(true), "Undo  ⌘Z");
 const redo = button("redo", "", () => historyMove(false), "Redo  ⇧⌘Z");
 const reset = button("reset", "Reset", () => load(setup(state().preset)), "Reset preset");
@@ -435,6 +661,7 @@ const exportMenu = menu(
     [() => exportFile("image"), "Camera image", "photo", false, "PNG · 2048 px"],
     [() => exportFile("sheet"), "Setup sheet", "sheet", false, "PNG"],
     [() => save(state()), "Setup file", "save", false, ".setlight"],
+    ...(location.protocol === "file:" ? [] : [null, [copyLink, "Copy link", "link"]]),
   ],
   "primary",
 );
@@ -461,12 +688,6 @@ $("#import").onchange = async (e) => {
     error("Couldn't open setup", "Choose a valid Setlight setup file.");
   }
 };
-for (let i = 0; i < 6; i++) {
-  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  p.setAttribute("transform", "rotate(" + i * 60 + " 16 16)");
-  p.setAttribute("d", "M3 9A15 15 0 0 1 16 1h3l-5 8Z");
-  $("#mark").append(p);
-}
 const setMobile = button("room", "Studio", () => {
   smallView = "set";
   setView("both");
@@ -481,7 +702,12 @@ const mobilePresets = menu(
   "Lighting presets",
   Object.entries(presets).map(([k, name]) => [() => load(setup(k)), name]),
 );
-$("#mobile").append(setMobile, camMobile, mobilePresets);
+const mobileShots = menu("photo", "Shots", "Saved shots", () => [
+  [saveShot, "Save shot", "plus"],
+  ...(shots.items.length ? [null] : []),
+  ...shots.items.map((shot) => [() => openShot(shot), shot.name, "photo"]),
+]);
+$("#mobile").append(setMobile, camMobile, mobileShots, mobilePresets);
 const maxSet = button("expand", "", () => setView(view === "set" ? "both" : "set"), "Expand studio", "max");
 const maxCam = button(
   "expand",
@@ -534,19 +760,12 @@ $("#setbar").append(
   spacer(),
   angleButton,
   button("focus", "", () => angle("fit"), "Fit all"),
+  button("mirror", "", () => edit(() => mirror(state())), "Mirror setup  M"),
   maxSet,
 );
 const meterText = label("", "readout");
 $("#setfoot").append(group(move, rotate, aim), magnet, spacer(), meterText, ruler, unitButton);
-const grid = button(
-  "grid",
-  "",
-  () => {
-    $("#thirds").toggleAttribute("hidden");
-    updateBars();
-  },
-  "Composition grid  T",
-);
+const overlays = menu("grid", "", "Overlays", overlayItems);
 const reference = button("snapshot", "", snapshot, "Capture or clear reference  B");
 const compare = button("compare", "", showWipe, "Compare  C");
 const frameButton = menu(
@@ -564,12 +783,16 @@ $("#photobar").append(
   rendering,
   spacer(),
   frameButton,
-  grid,
+  overlays,
   group(reference, compare),
   maxCam,
 );
 $("#wipe").oninput = (e) => ($("#reference").style.clipPath = "inset(0 " + (100 - e.target.value) + "% 0 0)");
-$("#photo").onclick = () => select("camera");
+$("#photo").onclick = () => {
+  // Beside the studio on a small screen, the photograph opens the camera view.
+  if ($("#photobar").offsetParent) select("camera");
+  else camMobile.click();
+};
 const formats = {
   lens: (v) => v + " mm",
   f: (v) => "ƒ/" + v,
@@ -605,7 +828,12 @@ $("#photofoot").append(
   button("adjust", "", () => select("camera"), "Camera settings"),
 );
 const stripIcon = button("down", "", toggleStrip, "Hide presets");
-$("#striphead").append(heading("movie", "Presets"), spacer(), stripIcon);
+const presetsTab = button("movie", "Presets", () => setStrip("presets"));
+const shotsTab = button("photo", "Shots", () => setStrip("shots"));
+$("#striphead").append(presetsTab, shotsTab, spacer(), stripIcon);
+setStrip("presets");
+shots.onchange = drawShots;
+drawShots();
 for (const [key, name] of Object.entries(presets)) {
   const b = button(null, name, () => load(setup(key)), null, "preset");
   const img = node("img", "");
@@ -616,9 +844,10 @@ for (const [key, name] of Object.entries(presets)) {
   b.prepend(img);
   $("#presets").append(b);
 }
-$("#presets").onwheel = (e) => {
-  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) $("#presets").scrollLeft += e.deltaY;
-};
+for (const nav of [$("#presets"), $("#shots")])
+  nav.onwheel = (e) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) nav.scrollLeft += e.deltaY;
+  };
 document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || busy || $("#dialog").open || e.target.closest(".popup") || !room) return;
   const text = e.target.matches("input:not([type=range])");
@@ -659,7 +888,11 @@ document.addEventListener("keydown", (e) => {
     2: () => angle("top"),
     3: () => angle("side"),
     f: () => angle("focus"),
-    t: () => grid.click(),
+    t: toggleGrid,
+    e: () => setOverlay(((photo.view.overlay || 0) + 1) % 3),
+    n: saveShot,
+    m: () => edit(() => mirror(state())),
+    s: () => selected().type === "light" && toggleSolo(id),
     b: snapshot,
     c: () => compare.click(),
     " ": () => maxCam.click(),
@@ -713,7 +946,11 @@ try {
   inspector = new Inspector(api);
   installMenus(api, room, inspector, {
     angle,
-    grid,
+    toggleGrid,
+    showGrid,
+    shotItems,
+    saveShot,
+    shots,
     reference,
     compare,
     exportFile,
@@ -728,18 +965,44 @@ try {
     stripIcon,
     busy: () => busy,
   });
+  photo.onslow = () => {
+    if (quality <= 0.5 || busy) return;
+    quality *= 0.75;
+    layoutPhoto();
+  };
   setView("both");
   redraw();
   angle("room");
+  openHash();
+  addEventListener("hashchange", openHash);
+  document.body.classList.add("ready");
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe($("#room"));
   resizeObserver.observe($("#mat"));
-  for (const canvas of [$("#photo"), $("#room canvas")])
+  for (const canvas of [$("#photo"), $("#room canvas")]) {
+    let timer;
     canvas.addEventListener("webglcontextlost", (e) => {
       e.preventDefault();
       photo.stop();
-      error("Graphics connection lost", "Reload the page to restore the studio.");
+      timer = setTimeout(
+        () =>
+          error(
+            "Graphics connection lost",
+            "Reload the page to restore the studio. The setup is saved.",
+            button("reset", "Reload", () => location.reload(), null, "primary"),
+          ),
+        2500,
+      );
     });
+    canvas.addEventListener("webglcontextrestored", () => {
+      clearTimeout(timer);
+      $("#dialog").close();
+      photo.view.clearPreview();
+      photo.view.count = 0;
+      photo.start();
+      room.dirty();
+    });
+  }
 } catch (e) {
   console.error(e);
   error("Couldn't start studio", "Enable hardware acceleration and WebGL 2, then reload the browser.");

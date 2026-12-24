@@ -22,6 +22,7 @@ try {
   p.on("console", (m) => console.log(m.text().slice(0, 700)));
   p.on("pageerror", (e) => console.error(e.stack?.slice(0, 450)));
   await p.goto(new URL("../tests/.cache/preview.html", import.meta.url).href);
+  await p.waitForFunction(() => window.keys);
   const keys = await p.evaluate(() => window.keys);
 
   const previews = {};

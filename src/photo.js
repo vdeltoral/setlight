@@ -1,6 +1,6 @@
 import * as T from "three";
 import { Engine, View, PASSES } from "./engine.js";
-import { at, axes, optics, clamp, modelScale } from "./setup.js";
+import { at, axes, optics, clamp, modelScale, cameraFocus, apertureRadius } from "./setup.js";
 import { illuminate } from "./light.js";
 
 // Fast light sweeps and fine projected patterns need less persistence than
@@ -72,6 +72,12 @@ export class Photo {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     this.lighting = illuminate(s);
+    this.lighting.mono = c.mono;
+    // Skip the lens when its blur stays under a pixel across the whole set.
+    const focus = cameraFocus(s),
+      radius = apertureRadius(c),
+      spread = (2 * radius * this.view.h) / (2 * Math.tan(((fov / 2) * Math.PI) / 180) * focus);
+    this.lighting.lens = spread > 0.8 ? { radius, focus } : null;
     this.headRadius = 0.62 * modelScale(s.model);
     this.view.persistence = persistence(e.sources, this.lighting.sources, this.studio.head);
     e.sources = this.lighting.sources;
@@ -91,15 +97,45 @@ export class Photo {
     e.show(this.view, this.lighting, !!this.previewKey);
     this.progress?.(this.view.count / PASSES, this.view.history && performance.now() - this.changedAt < 140);
   }
+  // Redraw the finished samples, for a change in how they are displayed.
+  repaint() {
+    if (this.lighting && this.view.count) this.engine.show(this.view, this.lighting, !!this.previewKey);
+  }
+  // Read the photograph itself, without an exposure overlay.
+  clean(read) {
+    const { overlay } = this.view;
+    if (!overlay) return read();
+    this.view.overlay = 0;
+    this.repaint();
+    try {
+      return read();
+    } finally {
+      this.view.overlay = overlay;
+      this.repaint();
+    }
+  }
   start() {
+    // A resized canvas is blank. Fill it before the browser paints.
+    if (this.lighting && this.view.w && !this.view.count && this.drawn !== this.view.g) {
+      this.drawn = this.view.g;
+      this.render(2);
+    }
     if (this.request) return;
-    let last = 0;
+    let last = 0,
+      slow = 0;
     const tick = (now) => {
       this.request = 0;
       if (!this.engine.busy || !this.view.w) return;
       if (last && this.view.count > 0) {
         const dt = now - last;
         this.step = clamp(this.step + (dt < 19 ? 0.35 : dt > 32 ? -1 : 0), 1, 7);
+        // At the smallest batch the only thing left to give up is resolution.
+        slow = this.step === 1 && dt > 45 && dt < 1000 ? slow + 1 : 0;
+        if (slow === 10) {
+          slow = 0;
+          this.onslow?.();
+          if (!this.view.count) return this.start();
+        }
       }
       // Keep the work per frame steady between pointer events. Larger batches
       // can refine the final position after the input pauses.

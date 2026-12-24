@@ -16,6 +16,7 @@ import {
 } from "./ui.js";
 import { icon } from "./icons.js";
 import { dial } from "./dial.js";
+import { meteredEV } from "./light.js";
 import {
   at,
   add,
@@ -27,6 +28,11 @@ import {
   manual,
   objects,
   find,
+  cameraFocus,
+  depthOfField,
+  minCameraFocus,
+  light,
+  setup,
   roleNames,
   mods,
   dimensions,
@@ -49,6 +55,7 @@ import {
   rad,
   deg,
 } from "./setup.js";
+let initial;
 const mapOf = (arr, fn) => Object.fromEntries(arr.map((x) => [x, fn(x)]));
 const dims = (l) => {
   const m = dimensions(l),
@@ -206,6 +213,7 @@ function colors(api, o, key, title, inline = false) {
 }
 export class Inspector {
   constructor(api) {
+    initial = { light: light(), camera: setup().camera };
     this.api = api;
     this.tab = "settings";
     const addItem = (type, mod) => () => api.edit(() => api.select(add(api.state(), type, mod)));
@@ -256,6 +264,7 @@ export class Inspector {
           o.enabled,
         );
         if (!o.enabled) g.classList.add("off");
+        if (api.solo() && o.type === "light" && o.id !== api.solo()) g.classList.add("dimmed");
         g.append(sw);
       } else if (o.type === "paper") {
         const dot = label("", "sample");
@@ -312,6 +321,12 @@ export class Inspector {
         icon(glyph(o), 18),
         input,
         spacer(),
+        o.type === "light"
+          ? pressed(
+              button("solo", "", () => api.toggleSolo(o.id), "Solo  S"),
+              api.solo() === o.id,
+            )
+          : "",
         duplicate,
         button("trash", "", api.remove, "Remove  ⌫"),
       );
@@ -362,6 +377,7 @@ export class Inspector {
         () => o[key],
         (v) => (o[key] = v),
         style,
+        initial[o.type]?.[key],
       );
     const factor = api.unit() === "m" ? 0.3048 : 1;
     const measure = (title, key, lo, hi) =>
@@ -376,17 +392,19 @@ export class Inspector {
       );
     const section = (...kids) => box.append(node("div", "block", ...kids));
     const focusControl = () => {
-      if (!isSnoot(o)) return null;
-      const get = () => focusDistance(s, o);
+      const lens = o === c;
+      if (!lens && !isSnoot(o)) return null;
+      const get = () => (lens ? cameraFocus(s) : focusDistance(s, o));
       const set = (v) => {
         o.focus = v;
       };
+      const min = lens ? minCameraFocus : minFocus;
       const ring = dial(api, {
         get,
         set,
         spec: () => ({
-          title: "Snoot focus",
-          min: minFocus,
+          title: lens ? "Camera focus" : "Snoot focus",
+          min,
           max: maxFocus,
           log: true,
           step: 0.01,
@@ -396,7 +414,7 @@ export class Inspector {
       ui.sync(ring.refresh);
       const entry = numeric(
         "Focus distance",
-        minFocus * factor,
+        min * factor,
         maxFocus * factor,
         0.01,
         api.unit(),
@@ -411,9 +429,9 @@ export class Inspector {
           "div",
           "focus-fields",
           toggle(
-            "Autofocus",
+            lens ? "Focus on eyes" : "Autofocus",
             () => !o.focus,
-            () => toggleFocus(s, o),
+            () => (lens ? (c.focus = c.focus ? 0 : +get().toFixed(2)) : toggleFocus(s, o)),
           ),
           row("Focus", entry),
         ),
@@ -570,6 +588,8 @@ export class Inspector {
           "%",
           () => o.size,
           (v) => (o.size = v),
+          "",
+          100,
         ),
         read("Face size", () => dims(o)),
       );
@@ -669,7 +689,20 @@ export class Inspector {
         ),
         choose("ISO", "iso", mapOf(isos, String)),
         range("Exposure", "ev", -5, 5, "EV", 0.1),
+        button("bolt", "Auto exposure", () => api.edit(() => (c.ev = meteredEV(api.visible()) ?? c.ev))),
         range("White balance", "wb", 2000, 10000, "K", 50, "temp"),
+        toggle(
+          "Black and white",
+          () => c.mono,
+          (v) => (c.mono = v),
+        ),
+      );
+      section(
+        focusControl(),
+        read("In focus", () => {
+          const [near, far] = depthOfField(s);
+          return api.length(near) + " to " + (isFinite(far) ? api.length(far) : "∞");
+        }),
       );
       section(
         label("Same diagonal angle of view", "muted"),

@@ -218,6 +218,10 @@ h2 .icon {
   padding-right: 19px;
   border-right: 1px solid var(--stroke);
 }
+a.brand {
+  color: inherit;
+  text-decoration: none;
+}
 .brand svg {
   fill: var(--key);
 }
@@ -736,6 +740,28 @@ body:not([data-view="both"]) #scene {
   width: 100%;
   height: 100%;
 }
+#frame > #legend {
+  inset: auto 0 0;
+  height: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  padding: 7px 10px;
+  background: #161719e6;
+  font-size: 11.5px;
+  pointer-events: none;
+}
+#legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+#legend .sample {
+  width: 10px;
+  height: 10px;
+}
 #wipe {
   appearance: none;
   cursor: ew-resize;
@@ -803,12 +829,25 @@ body:not([data-view="both"]) #scene {
   padding: 12px 14px 7px;
 }
 #striphead {
-  align-items: start;
-  padding-top: 2px;
+  align-items: stretch;
   flex-direction: column;
-  padding-bottom: 7px;
+  gap: 4px;
+  padding-bottom: 5px;
 }
-#presets {
+#striphead button {
+  justify-content: start;
+  min-height: 27px;
+}
+#striphead button:has(> .icon:only-child) {
+  min-height: 24px;
+}
+body[data-strip="presets"] #shots,
+body[data-strip="shots"] #presets {
+  display: none;
+}
+#presets,
+#shots {
+  min-width: 0;
   flex: 1;
   display: flex;
   gap: 10px;
@@ -851,8 +890,49 @@ button.preset[aria-pressed="true"] {
 body.compact {
   --tools: 39px;
 }
-.compact #presets {
-  display: none;
+.compact #presets,
+.compact #shots {
+  display: none !important;
+}
+#shots .preset {
+  flex: none;
+  width: 100px;
+}
+#shots .save {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.shot {
+  position: relative;
+  flex: none;
+}
+.shot .preset span {
+  max-width: 98px;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  align-self: center;
+}
+.shot .more {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  min-height: 24px;
+  min-width: 24px;
+  width: 24px;
+  opacity: 0;
+}
+.shot:is(:hover, :focus-within) .more,
+.shot .more[aria-expanded="true"] {
+  opacity: 1;
+}
+@media (hover: none) {
+  .shot .more {
+    opacity: 1;
+  }
 }
 .compact #striphead {
   flex-direction: row;
@@ -941,6 +1021,12 @@ aside {
 }
 #list .off .object {
   text-decoration: line-through;
+}
+#list .dimmed .object:not([aria-pressed="true"]) :is(.icon, span) {
+  color: #85888f;
+}
+#list .dimmed .power[aria-pressed="true"] {
+  color: #85888f;
 }
 .sample {
   height: 14px;
@@ -1250,6 +1336,71 @@ dialog {
   padding: 0 10px;
   flex: 1;
 }
+.scrub {
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.scrub:hover,
+.scrub.dragging {
+  color: #fff;
+}
+#toast {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: calc(var(--tools) + var(--foot) + 14px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 42px;
+  padding: 5px 16px;
+  border-radius: 9px;
+  background: #2b2d31;
+  box-shadow: 0 10px 38px #0009;
+  animation: rise 0.18s ease-out;
+}
+#toast:has(button) {
+  padding-right: 6px;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+dialog[open] {
+  animation: enter 0.16s ease-out;
+}
+.rename,
+.actions {
+  display: flex;
+  gap: 8px;
+  padding: 16px 18px 18px;
+}
+.actions {
+  padding-top: 0;
+}
+.rename button,
+.actions button {
+  height: 32px;
+  padding: 0 14px;
+}
+/* The shell stays quiet until the model has loaded. */
+.brand svg {
+  transform-origin: center;
+}
+body:not(.ready) .brand svg {
+  animation: iris 1.6s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+body:not(.ready) :is(#title, #setbar, #setfoot, #photobar, #photofoot, #tabs, #strip > *) {
+  visibility: hidden;
+}
+@keyframes iris {
+  to {
+    transform: rotate(180deg);
+  }
+}
 #tip {
   position: fixed;
   z-index: 55;
@@ -1371,12 +1522,25 @@ dialog progress {
   #mobile button {
     min-width: 108px;
   }
-  #scene {
+  /* The photograph keeps its own column beside the studio. */
+  #scene,
+  body:not([data-view="both"]) #scene {
+    grid-template-columns: minmax(0, 1fr) clamp(96px, 27%, 250px);
+  }
+  body[data-small="monitor"] #scene {
     grid-template-columns: 1fr;
   }
-  body[data-small="set"] #monitor,
   body[data-small="monitor"] #set {
     display: none;
+  }
+  body[data-small="set"] #monitor {
+    display: block;
+  }
+  body[data-small="set"] :is(#photobar, #photofoot, #legend, #wipe, #reference) {
+    display: none;
+  }
+  body[data-small="set"] #mat {
+    height: 100%;
   }
   .max {
     display: none;
@@ -1716,12 +1880,12 @@ dialog progress {
   border-bottom-right-radius: 6px;
 }
 @media (max-width: 970px) and (min-width: 721px) {
-  #mobile button:last-child {
+  #mobile button:nth-child(n + 3) {
     display: none;
   }
 }
 @media (max-height: 560px) and (orientation: landscape) and (max-width: 970px) {
-  #mobile button:last-child {
+  #mobile button:nth-child(n + 3) {
     display: flex;
   }
 }

@@ -2,7 +2,8 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy", "pillow"]
 # ///
-"""Make assets/figure.bin from the MakeHuman base mesh (CC0): uv run tools/figure.py <makehuman folder> [preview.png]
+"""Make the raw mesh from the MakeHuman base mesh (CC0): uv run tools/figure.py <makehuman folder> [preview.png]
+Then run node tools/pack.mjs to write assets/figure.bin.
 
 The folder holds base.obj, default.mhskel, weights.mhw and the four .target files.
 Units in the output are feet, y up, facing +z.
@@ -12,7 +13,7 @@ from collections import defaultdict
 from pathlib import Path
 import numpy as np
 
-SRC, OUT = Path(sys.argv[1]), Path(__file__).parent.parent / "assets" / "figure.bin"
+SRC, OUT = Path(sys.argv[1]), Path(__file__).parent.parent / "tests" / ".cache" / "figure.raw"
 HEIGHT = 5.67
 
 verts, faces, group = [], defaultdict(list), None
@@ -91,7 +92,7 @@ POSES = {
 POSES["chin"] = {**POSES["stand"], "neck03": [("x", -4)], "head": [("x", -6)]}
 
 bone_of = np.array(order)[W.argmax(1)]
-# Keep the shoulders and arms exposed for the specular highlight exercise.
+# Keep the shoulders and arms exposed so highlights on skin stay visible.
 def exposed(i):
     x, y, _ = V[i]
     return y > 3.73 or y < -6.35 or (y > 3.2 and abs(x) > 1.24) or bone_of[i].startswith(("upperarm", "lowerarm", "wrist", "finger", "metacarpal"))

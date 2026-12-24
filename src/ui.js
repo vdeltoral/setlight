@@ -1,5 +1,6 @@
 import { icon } from "./icons.js";
 import { clamp } from "./setup.js";
+import { keys } from "./keys.js";
 export const $ = (s) => document.querySelector(s);
 export function node(tag, cls, ...children) {
   const n = document.createElement(tag);
@@ -15,7 +16,7 @@ export function button(name, text, click, tip, cls = "") {
   const n = node("button", cls, name ? icon(name) : null, text ? label(text) : null);
   n.type = "button";
   if (tip) {
-    n.dataset.tip = tip;
+    n.dataset.tip = keys(tip);
     n.setAttribute("aria-label", tip.split("  ")[0]);
   }
   n.onclick = click;
@@ -114,7 +115,7 @@ function openMenu(b, items, current, choose, point) {
       else value();
     });
     if (extra) {
-      const hint = label(extra, "extra");
+      const hint = label(keys(extra), "extra");
       if (point) hint.setAttribute("aria-hidden", "true");
       item.append(spacer(), hint);
     }
@@ -207,8 +208,23 @@ export function dialog(title, ...kids) {
   };
   return d;
 }
-export function error(title, message) {
-  dialog(title, node("p", "error", message));
+export function error(title, message, action) {
+  dialog(title, node("p", "error", message), action ? node("div", "actions", action) : "");
+}
+let toastTimer;
+export function toast(text, action, run) {
+  const t = $("#toast");
+  clearTimeout(toastTimer);
+  t.replaceChildren(label(text));
+  if (action)
+    t.append(
+      button(null, action, () => {
+        t.hidden = true;
+        run();
+      }),
+    );
+  t.hidden = false;
+  toastTimer = setTimeout(() => (t.hidden = true), action ? 6000 : 2200);
 }
 export function fields(api) {
   const syncs = [];
@@ -281,7 +297,40 @@ export function fields(api) {
     });
     return el;
   };
-  const slider = (title, min, max, step, unit, get, set, cls = "") => {
+  // Drag a label sideways to change its value. Shift slows it down.
+  const scrub = (el, min, max, step, get, set) => {
+    let drag = null;
+    el.classList.add("scrub");
+    const stop = (cancel) => {
+      if (!drag) return;
+      drag = null;
+      el.classList.remove("dragging");
+      api.end(cancel);
+    };
+    el.onpointerdown = (e) => {
+      if (e.button !== 0 || e.pointerType === "touch") return;
+      el.setPointerCapture(e.pointerId);
+      el.classList.add("dragging");
+      drag = { x: e.clientX, value: clamp(get(), min, max) };
+      api.begin();
+    };
+    el.onpointermove = (e) => {
+      if (!drag) return;
+      drag.value = clamp(
+        drag.value + ((e.clientX - drag.x) * (max - min) * (e.shiftKey ? 0.1 : 1)) / 320,
+        min,
+        max,
+      );
+      drag.x = e.clientX;
+      const next = +(Math.round(drag.value / step) * step).toFixed(4);
+      if (next === get()) return;
+      set(next);
+      api.change();
+    };
+    el.onpointerup = () => stop(false);
+    el.onpointercancel = el.onlostpointercapture = () => stop(true);
+  };
+  const slider = (title, min, max, step, unit, get, set, cls = "", initial) => {
     const r = node("input", cls);
     Object.assign(r, { type: "range", min, max, step });
     r.setAttribute("aria-label", title);
@@ -299,7 +348,13 @@ export function fields(api) {
       r.style.setProperty("--fill", clamp((get() - min) / (max - min), 0, 1) * 100 + "%");
       r.setAttribute("aria-valuetext", r.value + " " + unit);
     });
-    return node("div", "slide", row(title, numeric(title, min, max, step, unit, get, set)), r);
+    if (initial !== undefined)
+      r.ondblclick = () => {
+        if (get() !== initial) api.edit(() => set(initial));
+      };
+    const line = row(title, numeric(title, min, max, step, unit, get, set));
+    scrub(line.firstChild, min, max, step, get, set);
+    return node("div", "slide", line, r);
   };
   const toggle = (title, get, set) => {
     const b = button("check", title, () => api.edit(() => set(!get())), null, "toggle");

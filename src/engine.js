@@ -276,16 +276,34 @@ const showMaterial = new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3,
   depthTest: false,
   depthWrite: false,
-  uniforms: { sum: { value: null }, scale: { value: 1 } },
+  uniforms: { sum: { value: null }, scale: { value: 1 }, mono: { value: false }, overlay: { value: 0 } },
   vertexShader: quadVert,
   fragmentShader: `
-    out vec4 o; in vec2 uv0; uniform sampler2D sum; uniform float scale;
+    out vec4 o; in vec2 uv0; uniform sampler2D sum; uniform float scale; uniform bool mono; uniform int overlay;
+    // Bands match the legend in the camera view.
+    vec3 falseColor(float v){
+      if(v<.02) return vec3(.36,.16,.62);
+      if(v<.09) return vec3(.12,.36,.86);
+      if(v>.985) return vec3(.93,.16,.14);
+      if(v>.93) return vec3(.98,.84,.2);
+      if(v>.4 && v<.48) return vec3(.25,.72,.32);
+      if(v>.6 && v<.7) return vec3(.95,.55,.68);
+      return vec3(v);
+    }
     vec3 curve(vec3 x){ x *= .9; return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
     vec3 srgb(vec3 c){ return mix(c*12.92, 1.055*pow(c,vec3(1./2.4))-.055, step(.0031308,c)); }
     void main(){
       vec3 c=srgb(curve(texture(sum,uv0).rgb*scale));
       // Fixed, sub-code-value dither for smooth 8-bit backdrop gradients.
       float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
+      float luma=dot(c,vec3(.2126,.7152,.0722));
+      if(mono) c=vec3(luma);
+      if(overlay==1) c=falseColor(luma);
+      if(overlay==2){
+        float stripe=step(.5,fract((gl_FragCoord.x+gl_FragCoord.y)/14.));
+        if(max(c.r,max(c.g,c.b))>.985) c=mix(vec3(.93,.16,.14),vec3(1.),stripe);
+        else if(max(c.r,max(c.g,c.b))<.012) c=mix(vec3(.12,.36,.86),vec3(0.),stripe);
+      }
       o=vec4(c+noise/255.,1.);
     }`,
 });
@@ -476,6 +494,18 @@ export class Engine {
     }
   }
 
+  // Move the pinhole across the lens opening and slant the frustum so the plane
+  // of focus stays put. Everything nearer or farther spreads into a blur disc.
+  aperture(c, j, { radius, focus }) {
+    const r = radius * Math.sqrt(frac(j * 0.61803398875)) * Math.min(1, j / 6),
+      a = j * 2.39996323,
+      x = r * Math.cos(a),
+      y = r * Math.sin(a),
+      e = c.projectionMatrix.elements;
+    c.translateX(x).translateY(y);
+    e[8] -= (e[0] * x) / focus;
+    e[9] -= (e[5] * y) / focus;
+  }
   frame({ headCenter, headRadius, soft = 2, env, sampleOffset = 0 }) {
     lightMaterial.uniforms.soft.value = soft;
     const r = this.renderer,
@@ -483,7 +513,7 @@ export class Engine {
     if (!active.length) return false;
     const u = lightMaterial.uniforms,
       first = Math.min(...active.map((v) => v.count)),
-      n = Math.min(this.batch, PASSES - first);
+      n = Math.min(env.lens ? Math.min(3, this.batch) : this.batch, PASSES - first);
     this.scene.updateMatrixWorld();
     for (const v of active) {
       // surfaces, shifted under a pixel each time for smooth edges
@@ -492,11 +522,15 @@ export class Engine {
       c.layers.mask = 0;
       for (const l of v.layers) c.layers.enable(l);
       c.setViewOffset(v.w, v.h, radical(j, 2) - 0.5, radical(j, 3) - 0.5, v.w, v.h);
+      const center = c.position.clone();
+      if (env.lens && v.count > 0) this.aperture(c, j, env.lens);
       r.setRenderTarget(v.g);
       r.setClearColor(0x000000, 0);
       r.clear();
       r.render(this.scene, c);
+      c.position.copy(center);
       c.clearViewOffset();
+      c.updateMatrixWorld();
       if (v.count === 0) {
         r.setRenderTarget(v.sum);
         r.clear();
@@ -641,6 +675,8 @@ export class Engine {
     r.setScissorTest(true);
     u.sum.value = mixed ? view.composite.texture : view.sum.texture;
     u.scale.value = mixed ? 1 : env.exposure / Math.max(view.count, 1);
+    u.mono.value = !!env.mono;
+    u.overlay.value = view.overlay || 0;
     this.quad.material = showMaterial;
     r.render(this.quadScene, this.quadCam);
     r.setScissorTest(false);
