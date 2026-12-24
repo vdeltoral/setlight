@@ -151,9 +151,9 @@ export function installMenus(api, room, inspector, actions) {
     if (e.target.closest("[data-handle],[data-axis],.target-coordinates,.quick,.rotation"))
       return menuFor(room.root, p, o);
     const hit = room.hit(e, true),
-      owner = hit?.object.userData.owner;
+      owner = room.pick(e, hit);
     const extra = [];
-    if (aimable(o) && hit && owner !== o.id) {
+    if (aimable(o) && hit && owner === hit.object.userData.owner && owner !== o.id) {
       extra.push(
         [
           () => {
@@ -196,33 +196,29 @@ export function installMenus(api, room, inspector, actions) {
     const target = e.target;
     const p = key ? position(target) : { x: e.clientX, y: e.clientY };
     const anchor = target.closest("button,[tabindex],input") || room.root;
-    if (target.closest(".rotation")) {
+    if (target.closest(".dial-cell")) {
       const o = current(),
-        tools = api.tools,
-        key = tools.axis;
-      const items =
-        o.type === "model"
-          ? []
-          : ["yaw", "tilt", "roll"].map((axis, i) => [
-              () => tools.choose(axis),
-              ["Pan", "Tilt", "Roll"][i],
-              key === axis ? "check" : "rotate",
-            ]);
-      if (items.length) items.push(null);
+        cell = target.closest(".dial-cell"),
+        key = cell.dataset.control,
+        title = cell.querySelector(".dial-name").textContent;
+      const items = [];
+      const lens = key === "lens",
+        beam = key === "beam",
+        value = lens ? setup(api.state().preset).camera.lens : 0;
       items.push(
         [
           () =>
             api.edit(() => {
               manual(o, key);
-              o[key] = 0;
+              o[key] = value;
             }),
-          "Zero " + tools.axisName().toLowerCase(),
+          (lens || beam ? "Reset " : "Zero ") + title.toLowerCase(),
           "reset",
-          o[key] === 0,
+          o[key] === value,
         ],
         runButton(magnet, api.snap() ? "Disable snapping" : "Enable snapping", "snap"),
       );
-      return show(anchor, p, "Rotation", items);
+      return show(anchor, p, title, items);
     }
     if (target.closest("#stage")) {
       if (key || !target.closest("#room")) return menuFor(anchor, p, current());

@@ -169,6 +169,8 @@ async function aimControls() {
   await btn("Track model");
   assert.equal((await read()).camera.aim, null);
   await click("[data-key=window]");
+  await redraw();
+  assert.ok(await role("slider", "Studio beam").isVisible());
   const grip = ".zoom-handle.light >> nth=0";
   const edge = await center(grip);
   const spot = await center(".target.light");
@@ -197,8 +199,43 @@ async function studioInteractions() {
     await el(selector).click({ button: "right" });
     await el(".context-menu").waitFor();
   };
+  await click("[data-key=split]");
   await click("[data-key=soft]");
   await redraw();
+  const inMove = async () => assert.equal(await role("button", "Move").getAttribute("aria-pressed"), "true");
+  const dials = async (...names) => {
+    await redraw();
+    assert.deepEqual(await el(".rotation .dial-cell:visible .dial-name").allTextContents(), names);
+  };
+  await dials("Pan", "Tilt", "Roll");
+  await click("#room .target.light");
+  await el("#room .target.light").waitFor();
+  await dials("Pan", "Tilt", "Roll");
+  // The key stand is just a few pixels wide. Start slightly beside it at this viewport.
+  const initial = (await read()).gear[0];
+  await page.mouse.move(114, 410);
+  await redraw();
+  assert.equal(await el("#room canvas").evaluate((n) => getComputedStyle(n).cursor), "move");
+  await page.mouse.down();
+  await page.mouse.move(143, 424, { steps: 4 });
+  await page.mouse.up();
+  await inMove();
+  assert.notEqual((await read()).gear[0].x, initial.x);
+  assert.equal((await read()).gear[0].track, initial.track);
+  await press("Meta+z");
+  assert.deepEqual((await read()).gear[0], initial);
+  await click("#room .target.light");
+  await redraw();
+  await page.mouse.move(159, 323);
+  await page.mouse.down();
+  await page.mouse.move(186, 335, { steps: 4 });
+  await page.mouse.up();
+  await inMove();
+  assert.notEqual((await read()).gear[0].x, initial.x);
+  await press("Meta+z");
+  await click("#room .target.light");
+  await select("key");
+  await inMove();
   await click("#room .hub");
   await btn("Rotate selection");
   await el("#room .ring").first().waitFor();
@@ -212,17 +249,26 @@ async function studioInteractions() {
   await redraw();
   assert.match(await el(".target-coordinates").textContent(), /Y1.08/);
   await btn("Switch units");
-  await btn("Move");
   const old = (await read()).gear[0];
-  await drag(".rotation .dial", 30, 0);
+  await drag("#room .hub", 36, 14);
+  await inMove();
+  const moved = (await read()).gear[0];
+  assert.notEqual(moved.x, old.x);
+  assert.deepEqual(moved.aim, old.aim);
+  await press("Meta+z");
+  await click("#room .target.light");
+  await press("Escape");
+  await inMove();
+  await drag("[data-control=yaw] .dial", 30, 0);
   const newer = (await read()).gear[0];
   assert.notEqual(newer.yaw, old.yaw);
   assert.equal(newer.aim, null);
   await press("Meta+z");
   assert.deepEqual((await read()).gear[0], old);
-  await btn("Rotation axis");
-  await role("option", "Roll").click();
-  await el(".rotation .dial").press("ArrowRight");
+  await role("slider", "Studio tilt").press("ArrowDown");
+  assert.ok((await read()).gear[0].tilt < old.tilt);
+  await press("Meta+z");
+  await role("slider", "Studio roll").press("ArrowRight");
   assert.equal((await read()).gear[0].roll, 1);
   assert.deepEqual((await read()).gear[0].aim, old.aim);
   await right("#room .hub");
@@ -231,6 +277,26 @@ async function studioInteractions() {
   await right("#list .object[aria-pressed=true]");
   await menuItem("Remove");
   assert.equal((await read()).gear.length, 2);
+  await select("camera");
+  await dials("Pan", "Tilt", "Roll", "Zoom");
+  const camera = (await read()).camera;
+  await role("slider", "Studio zoom").press("ArrowRight");
+  assert.equal((await read()).camera.lens, camera.lens + 1);
+  assert.equal((await read()).camera.frame, "");
+  await press("Meta+z");
+  await btn("Studio view");
+  await menuItem("Front");
+  await click("#room .target.camera");
+  await redraw();
+  const xTarget = (await read()).camera.aim?.x;
+  await drag("#room .knob.x", 26, 0);
+  const aimed = (await read()).camera;
+  assert.notEqual(aimed.aim?.x, xTarget);
+  assert.equal(aimed.x, camera.x);
+  await click("#room .hub");
+  await inMove();
+  await press("Meta+z");
+  await press("1");
   await select("camera");
   await btn("Object actions");
   await menuItem("Full body");
@@ -278,7 +344,9 @@ async function studioInteractions() {
   assert.equal((await read()).gear.at(-1).type, "bounce");
   await click("[data-key=soft]");
   await redraw();
-  console.log("Placement tools, rotation dial, snoot focus, context menus and right-drag passed");
+  console.log(
+    "Moving after aim, stand selection, direct dials, snoot focus, context menus and right-drag passed",
+  );
 }
 async function output(name, selector) {
   const event = page.waitForEvent("download", { timeout: 60000 });
@@ -439,6 +507,21 @@ try {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(160);
     assert.ok(await el("#room").evaluate((el) => el.clientHeight >= 140), width + " room height");
+    assert.deepEqual(await el(".rotation .dial-cell:visible .dial-name").allTextContents(), [
+      "Pan",
+      "Tilt",
+      "Roll",
+    ]);
+    if (width === 568) {
+      await select("camera");
+      await redraw();
+      const mm = Number(await role("slider", "Studio zoom").getAttribute("aria-valuenow"));
+      await drag("[data-control=lens] .dial", 15, 0);
+      assert.ok((await read()).camera.lens > mm);
+      await press("Meta+z");
+      await select("key");
+      await redraw();
+    }
     assert.ok(await el("#fields").evaluate((el) => el.clientHeight >= 85), width + " inspector height");
     assert.ok(
       (await el("#presets").isVisible()) || (await el("#mobile button:last-child").isVisible()),

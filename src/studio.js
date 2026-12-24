@@ -63,6 +63,7 @@ function tripod(g, layers, isCamera = false) {
       foot: cyl(g, 0.055, 0.056, 0.08, 0, 0.04, 0, black, layers),
     };
   });
+  g.userData.struts = [pole, ...legs.map(({ leg }) => leg)];
   const span = (m, a, b) => {
     const delta = b.clone().sub(a);
     m.position.copy(a).lerp(b, 0.5);

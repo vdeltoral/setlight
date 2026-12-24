@@ -164,6 +164,7 @@ function historyMove(undo) {
 }
 function load(s) {
   api.tools.hide();
+  mode = "move";
   edit(() => {
     doc.state = s;
     id = s.gear[0]?.id || "model";
@@ -174,6 +175,7 @@ function load(s) {
 function select(next, quick = true) {
   if (room.fixed === "light" || room.fixed === "focus") angle("room");
   if (!find(state(), next)) return;
+  if (quick || next !== id) mode = "move";
   id = next;
   if (quick) api.tools.show();
   updateBars();
@@ -191,6 +193,7 @@ function duplicate() {
     return;
   edit(() => {
     id = add(state(), o.type, o.mod, o);
+    mode = "move";
   });
 }
 function remove() {
@@ -200,6 +203,7 @@ function remove() {
   edit(() => {
     gear.splice(i, 1);
     id = gear[Math.min(i, gear.length - 1)]?.id || "model";
+    mode = "move";
   });
 }
 function setMode(next) {
@@ -269,15 +273,13 @@ function updateReadouts() {
   const current = selected();
   if (current)
     meterText.textContent =
-      mode === "aim" && aimable(current)
-        ? "Pan " + Math.round(current.yaw) + "°  ·  Tilt " + Math.round(current.tilt) + "°"
-        : current.type === "light"
+      aimable(current) && (current.aim || mode === "aim")
+        ? length(at(current).distanceTo(aimPoint(state(), current))) + " to target"
+        : aimable(current)
           ? length(at(current).distanceTo(face(state()))) + " to face"
-          : current.type === "camera"
-            ? current.lens + " mm"
-            : current.type === "model"
-              ? length(current.z) + " to paper"
-              : "";
+          : current.type === "model"
+            ? length(current.z) + " to paper"
+            : "";
   frameButton.querySelector("span").textContent = frames[c.frame] || "Custom";
   for (const [key, a] of Object.entries(metadata)) a.firstElementChild.textContent = formats[key](c[key]);
   info.textContent = length(at(c).distanceTo(face(state()))) + " to face";
@@ -662,7 +664,10 @@ document.addEventListener("keydown", (e) => {
     " ": () => maxCam.click(),
     escape: () => {
       if (room.drag) room.finish(true);
-      else if (api.tools.hide()) room.dirty();
+      else if (mode !== "move") {
+        api.tools.hide();
+        setMode("move");
+      } else if (api.tools.hide()) room.dirty();
       else if (view !== "both") setView("both");
     },
   };

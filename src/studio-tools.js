@@ -1,9 +1,8 @@
-import { $, node, label, button, group, pressed, dropdown } from "./ui.js";
-import { icon } from "./icons.js";
-import { aimable, clamp, find, manual } from "./setup.js";
+import { $, node, label, button, group, pressed } from "./ui.js";
+import { aimable, at, beamAngle, clamp, find, manual } from "./setup.js";
 import { dial } from "./dial.js";
 
-const labels = { yaw: "Pan", tilt: "Tilt", roll: "Roll" };
+const labels = { yaw: "Pan", tilt: "Tilt", roll: "Roll", lens: "Zoom", beam: "Beam" };
 const degrees = (n) => +n.toFixed(1) + "°";
 const box = (p, r) => ({ x: p.x - r, y: p.y - r, w: 2 * r, h: 2 * r });
 function overlap(a, b) {
@@ -30,16 +29,27 @@ function place(el, room, p, gap, avoid) {
   ];
   let best,
     cost = Infinity;
-  for (const [i, j] of candidates) {
-    const x = clamp(Math.round(p.x - w / 2 + i * (gap + w / 2)), 6, room.w - w - 6);
-    const y = clamp(Math.round(p.y - h / 2 + j * (gap + h / 2)), 6, room.h - h - 6);
+  function tryPosition(dx, dy) {
+    const x = clamp(Math.round(p.x - w / 2 + dx), 6, room.w - w - 6);
+    const y = clamp(Math.round(p.y - h / 2 + dy), 6, room.h - h - 6);
     const candidate = { x, y, w, h };
-    const score = avoid.reduce((sum, a) => sum + overlap(candidate, a), 0);
+    const covered = avoid.reduce((sum, a) => sum + overlap(candidate, a), 0);
+    const score = covered * 10 + Math.hypot(x + w / 2 - p.x, y + h / 2 - p.y);
     if (score < cost) {
       best = candidate;
       cost = score;
     }
-    if (!score) break;
+    return covered === 0;
+  }
+  // In a crowded view, find a clear space close to the point before moving to a corner.
+  if (!candidates.some(([i, j]) => tryPosition(i * (gap + w / 2), j * (gap + h / 2)))) {
+    for (let radius = gap + h / 2; radius <= Math.max(w, h) + gap; radius += 22) {
+      for (let i = 0; i < 16; i++) {
+        const theta = (i * Math.PI) / 8;
+        tryPosition(radius * Math.sin(theta), -radius * Math.cos(theta));
+      }
+      if (cost <= radius) break;
+    }
   }
   el.style.left = best.x + "px";
   el.style.top = best.y + "px";
@@ -52,37 +62,38 @@ export class StudioTools {
     this.api = api;
     this.room = room;
     this.selected = () => find(api.state(), api.id());
-    this.axis = "yaw";
-    const spec = () => {
-      const title = this.axisName(),
-        tilt = this.axis === "tilt";
-      return {
-        title: "Rotate · " + title,
-        min: tilt ? -90 : -180,
-        max: tilt ? 90 : 180,
-        step: 1,
-        loop: !tilt,
-        format: degrees,
-      };
-    };
-    this.ring = dial(api, {
-      spec,
-      get: () => this.selected()[this.axis] || 0,
-      set: (n) => {
-        const o = this.selected();
-        manual(o, this.axis);
-        o[this.axis] = n;
-      },
+    const ranges = { yaw: [-180, 180], tilt: [-90, 90], roll: [-180, 180], lens: [12, 200], beam: [10, 100] };
+    this.rotation = node("div", "rotation");
+    this.rotation.setAttribute("role", "group");
+    this.rotation.setAttribute("aria-label", "Studio adjustments");
+    this.dials = Object.keys(labels).map((key) => {
+      const [min, max] = ranges[key];
+      const title = label(labels[key], "dial-name");
+      const ring = dial(api, {
+        spec: () => ({
+          title: "Studio " + title.textContent.toLowerCase(),
+          min,
+          max,
+          step: 1,
+          loop: key === "yaw" || key === "roll",
+          format: key === "lens" ? (n) => n + " mm" : degrees,
+        }),
+        get: () => {
+          const o = this.selected();
+          if (key === "beam") return (o.type === "light" && beamAngle(o)) || min;
+          return o[key] ?? Math.max(0, min);
+        },
+        set: (value) => {
+          const o = this.selected();
+          manual(o, key);
+          o[key] = value;
+        },
+      });
+      const cell = node("div", "dial-cell", ring.el, title);
+      cell.dataset.control = key;
+      this.rotation.append(cell);
+      return { key, cell, title, ring };
     });
-    this.selector = button(null, "Pan", null, "Rotation axis");
-    this.selector.append(icon("down", 12));
-    dropdown(
-      this.selector,
-      () => Object.entries(labels),
-      () => this.axis,
-      (v) => this.choose(v),
-    );
-    this.rotation = node("div", "rotation", this.ring.el, this.selector);
     this.buttons = ["move", "rotate", "aim"].map((mode, i) => {
       const name = ["Move", "Rotate", "Aim"][i];
       const b = button(mode, name, () => api.setMode(mode), name + " selection  " + ["G", "R", "D"][i]);
@@ -111,13 +122,6 @@ export class StudioTools {
       true,
     );
   }
-  axisName() {
-    return this.selected()?.type === "model" ? "Turn" : labels[this.axis];
-  }
-  choose(key) {
-    this.axis = key;
-    this.refresh();
-  }
   show() {
     const o = this.selected();
     if (!o || o.type === "paper") return;
@@ -132,18 +136,21 @@ export class StudioTools {
   }
   refresh() {
     const o = this.selected();
-    const flat = o?.type === "model";
     if (!o || o.type === "paper" || (o.type !== "light" && o.enabled === false)) {
       this.rotation.hidden = true;
       this.hide();
       return;
     }
-    if (this.active !== o.id || flat) this.axis = "yaw";
-    this.active = o.id;
     this.rotation.hidden = false;
-    this.ring.refresh();
-    this.selector.hidden = flat;
-    this.selector.firstElementChild.textContent = this.axisName();
+    for (const { key, cell, title, ring } of this.dials) {
+      cell.hidden =
+        (o.type === "model" && key !== "yaw") ||
+        (key === "lens" && o.type !== "camera") ||
+        (key === "beam" && (o.type !== "light" || !beamAngle(o)));
+      if (cell.hidden) continue;
+      title.textContent = o.type === "model" ? "Turn" : labels[key];
+      ring.refresh();
+    }
     this.buttons[2].hidden = !aimable(o);
     this.buttons.forEach((b) => pressed(b, b.dataset.mode === this.api.mode()));
     if (this.openFor !== o.id) this.hide();
@@ -158,7 +165,7 @@ export class StudioTools {
     const target = end && room.project(end),
       aiming = api.mode() === "aim";
     const avoid = [box(p, aiming ? 28 : r + 10)];
-    for (const grip of room.svg.querySelectorAll(".knob,.zoom-handle,.measure")) {
+    for (const grip of room.svg.querySelectorAll(".knob,.zoom-handle,.measure,.move-grip")) {
       const { e: x, f: y } = grip.transform.baseVal.getItem(0).matrix;
       avoid.push(
         grip.classList.contains("measure") ? { x: x - 35, y: y - 13, w: 70, h: 26 } : box({ x, y }, 13),
@@ -167,15 +174,21 @@ export class StudioTools {
     if (target) avoid.push(box(target, aiming ? Math.min(r, 58) + 13 : 25));
     const body = room.project(room.studio.head);
     avoid.push(box(body, 32));
-    const w = this.rotation.offsetWidth,
-      h = this.rotation.offsetHeight;
-    const right = { x: room.w - w - 12, y: room.h - h - 12, w, h };
-    const left = { ...right, x: 12 };
-    const cost = (rect) => avoid.reduce((n, b) => n + overlap(rect, b), 0);
-    const flip = cost(right) > cost(left);
-    if (!this.ring.el.classList.contains("turning")) this.rotation.classList.toggle("left", flip);
-    avoid.push(this.rotation.classList.contains("left") ? left : right);
-    this.quick.hidden = this.openFor !== o.id || !!room.drag;
+    if (getComputedStyle(this.rotation).position === "absolute") {
+      const w = this.rotation.offsetWidth,
+        h = this.rotation.offsetHeight,
+        margin = parseFloat(getComputedStyle(this.rotation).bottom);
+      const right = { x: room.w - w - margin, y: room.h - h - margin, w, h };
+      const left = { ...right, x: margin };
+      const cost = (rect) => avoid.reduce((n, b) => n + overlap(rect, b), 0);
+      if (!this.rotation.querySelector(".turning") && !this.rotation.matches(":hover"))
+        this.rotation.classList.toggle("left", cost(right) > cost(left));
+      avoid.push(this.rotation.classList.contains("left") ? left : right);
+    }
+    for (const device of [api.state().camera, ...api.state().gear]) {
+      if (aimable(device) && device !== o) avoid.push(box(room.project(at(device)), 27));
+    }
+    this.quick.hidden = this.openFor !== o.id || !!room.drag || (room.h < 170 && aiming);
     if (!this.quick.hidden) {
       place(this.quick, room, p, r + 14, avoid);
     }
@@ -185,7 +198,10 @@ export class StudioTools {
       target.y < 0 ||
       target.x > room.w ||
       target.y > room.h ||
-      ((room.w < 470 || room.h < 295) && !aiming && !room.drag?.target && this.openFor !== o.id);
+      ((room.w < 470 || room.h < 295) &&
+        !aiming &&
+        !room.drag?.target &&
+        (this.quick.hidden || room.h < 200));
     if (this.coords.hidden) return;
     const unit = api.unit(),
       k = unit === "ft" ? 1 : 0.3048;

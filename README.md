@@ -16,7 +16,7 @@ The last setup autosaves in browser storage when available. Save a setup file be
 
 | Action | Mac shortcut |
 | --- | --- |
-| Move across the floor | Drag an object |
+| Move across the floor | Drag the white four-way handle |
 | Move along an axis | Drag an X, Y or Z handle |
 | Adjust height | Shift + drag |
 | Rotate | Option + drag, or R and a rotation ring |
@@ -26,7 +26,7 @@ The last setup autosaves in browser storage when available. Save a setup file be
 | Change focal length | Drag a blue corner or press − or + with the camera selected |
 | Change beam angle | Drag an amber square on a hard light or gobo |
 | Cancel a drag | Esc |
-| Return to move | G |
+| Return to move | G, or Esc when you have finished dragging |
 | Snap to 3 inches or 5 degrees | Command + drag |
 | Orbit, pan, zoom | Drag empty space, right-drag, scroll |
 | Frame the selected object | F |
@@ -37,7 +37,9 @@ The last setup autosaves in browser storage when available. Save a setup file be
 | Camera grid | T |
 | Show all shortcuts | ? |
 
-Click equipment in the studio or the scene list to open its tool strip. Use the corner dial to turn the selection. The menu under the dial switches between pan, tilt and roll. Drag the outer ring to set an angle, or drag across the center for a relative change. Arrow keys adjust a focused dial. Escape cancels a drag.
+Drag the white four-way handle to move the selected object. After you aim a light, you can drag its head or stand directly. The amber crosshair stays at the point you set. Click the light in the scene list to return to **Move** and show its XYZ axes.
+
+The studio shows **Pan**, **Tilt** and **Roll** together. The camera adds **Zoom**. Hard lights and gobos add **Beam**. Drag a ring to set the angle, or drag across its center to change the current value. On short screens, drag the numbers below the studio. Arrow keys adjust a focused control. Escape cancels a drag.
 
 Right-click an object for its actions. Right-click the floor to add equipment at that point or aim the selection there. Right-drag pans the view. The scene list, presets, camera preview and top toolbar have their own menus. Use the three dots on the tool strip to open object actions on a touch screen.
 

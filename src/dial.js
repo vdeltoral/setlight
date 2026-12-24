@@ -49,6 +49,7 @@ export function dial(api, { get, set, spec }) {
   };
   let drag = null;
   const angle = (e) => {
+    if (!svg.getClientRects().length) return null;
     const r = el.getBoundingClientRect();
     const dx = e.clientX - r.x - r.width / 2,
       dy = e.clientY - r.y - r.height / 2;

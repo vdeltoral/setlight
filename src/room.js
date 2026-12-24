@@ -7,6 +7,7 @@ import {
   clampYaw,
   dimensions,
   beamAngle,
+  roleNames,
   find,
   rad,
   V,
@@ -69,6 +70,11 @@ export class Room {
     });
     root.addEventListener("pointerdown", (e) => this.down(e), true);
     root.addEventListener("pointermove", (e) => this.move(e), true);
+    root.addEventListener("pointerleave", () => {
+      cancelAnimationFrame(this.hover);
+      this.hover = 0;
+      root.classList.remove("over-device");
+    });
     for (const k of ["pointerup", "pointercancel", "lostpointercapture"])
       root.addEventListener(k, (e) => this.up(e), true);
     root.addEventListener("dblclick", (e) => {
@@ -282,7 +288,7 @@ export class Room {
         this.zoomHandles(o, end, corners);
       }
       this.line(p, q, color);
-      if (aiming) this.axes(end, q, Math.min(58, r), true);
+      if (aiming) this.axes(end, q, Math.min(58, r), true, false, p);
       const g = shape(this.svg, "g", {
         transform: "translate(" + q.x + " " + q.y + ")",
         class: "target " + o.type,
@@ -296,7 +302,6 @@ export class Room {
       if (this.drag?.zoom)
         this.label(q.clone().add(vec(0, -30)), o.type === "camera" ? o.lens + " mm" : beamAngle(o) + "°");
     }
-    if (aiming) return this.api.tools.layout(o, p, end, r);
     if (this.api.mode() === "rotate") {
       for (const axis of ["y", "x", "z"]) {
         if (o.type === "model" && axis !== "y") continue;
@@ -316,20 +321,63 @@ export class Room {
         for (const cls of ["ring " + axis, "grab"])
           shape(this.svg, "polyline", { points: path.join(" "), class: cls, "data-axis": axis });
       }
-    } else this.axes(v, p, r, false, o.type === "model");
-    shape(this.svg, "circle", { cx: p.x, cy: p.y, r: 6, class: "hub", "data-axis": "all" });
+    } else if (!aiming) this.axes(v, p, r, false, o.type === "model", end && this.project(end));
+    this.moveHandle(o, p, end);
     this.api.tools.layout(o, p, end, r);
   }
-  axes(v, p, r, target, horizontal = false) {
+  moveHandle(o, p, end) {
+    // Keep the two handles reachable even when looking directly down a beam.
+    const grip = p.clone();
+    const target = this.svg.querySelector(".target");
+    if (target) {
+      const q = this.project(end);
+      if (p.distanceTo(q) < 38) {
+        const obstacles = Array.from(this.svg.querySelectorAll(".knob,.zoom-handle"), (g) => {
+          const { e, f } = g.transform.baseVal.getItem(0).matrix;
+          return vec(e, f);
+        });
+        let best = Infinity;
+        for (let i = 0; i < 12; i++) {
+          const a = (i * Math.PI) / 6;
+          const candidate = q.clone().add(vec(Math.cos(a) * 44, Math.sin(a) * 44));
+          if (candidate.x < 17 || candidate.x > this.w - 17 || candidate.y < 17 || candidate.y > this.h - 17)
+            continue;
+          const score =
+            candidate.distanceTo(p) +
+            obstacles.reduce((total, b) => total + Math.max(0, 34 - candidate.distanceTo(b)) * 10, 0);
+          if (score < best) {
+            best = score;
+            grip.copy(candidate);
+          }
+        }
+        this.line(p, grip, "target-leader");
+      }
+      this.svg.append(target);
+    }
+    const move = shape(this.svg, "g", {
+      transform: "translate(" + grip.x + " " + grip.y + ")",
+      class: "move-grip",
+      "data-axis": "all",
+      "data-handle": "move",
+      "data-tip":
+        "Move " +
+        roleNames[o.type].toLowerCase() +
+        (o.type === "model" ? "" : "  ·  Shift to raise or lower"),
+    });
+    shape(move, "circle", { r: 19, fill: "transparent" });
+    shape(move, "circle", { r: 12, class: "hub" });
+    shape(move, "path", { d: "M-7 0H7M0-7V7M-4 -3 -7 0 -4 3M4 -3 7 0 4 3M-3 -4 0 -7 3 -4M-3 4 0 7 3 4" });
+  }
+  axes(v, p, r, target, horizontal, other) {
     const k = this.px(v);
-    const placed = [];
+    const placed = other ? [other] : [];
     for (const [axis, d] of Object.entries(XYZ)) {
       if (axis === "y" && horizontal) continue;
       const to = this.project(v.clone().addScaledVector(d, k * r));
       if (to.distanceTo(p) < 16) continue;
       const direction = to.clone().sub(p).normalize(),
         q = p.clone().addScaledVector(direction, r);
-      if (placed.some((other) => other.distanceTo(q) < 24)) q.copy(p).addScaledVector(direction, -r);
+      if (placed.some((point) => point.distanceTo(q) < 27)) q.copy(p).addScaledVector(direction, -r);
       placed.push(q);
       this.line(p, q, "axis " + axis);
       const attrs = target ? { "data-handle": "target", "data-axis": axis } : { "data-axis": axis };
@@ -357,13 +405,46 @@ export class Room {
     if (floor) objects.push(this.studio.floor);
     return this.ray.intersectObjects(objects, true)[0];
   }
-  pick(e) {
-    return this.hit(e)?.object.userData.owner;
+  // Give thin poles, tripod legs and narrow heads a stable hit area at any map scale.
+  nearbyDevice(e) {
+    const b = this.root.getBoundingClientRect();
+    const pointer = vec(e.clientX - b.left, e.clientY - b.top);
+    let distance = e.pointerType === "touch" ? 16 : 10,
+      closest;
+    const test = (id, a, b) => {
+      if (Math.abs(a.clone().project(this.camera).z) > 1 || Math.abs(b.clone().project(this.camera).z) > 1)
+        return;
+      const from = this.project(a),
+        dir = this.project(b).sub(from);
+      const t = clamp(pointer.clone().sub(from).dot(dir) / (dir.lengthSq() || 1), 0, 1);
+      const d = from.addScaledVector(dir, t).distanceTo(pointer);
+      if (d < distance) {
+        distance = d;
+        closest = id;
+      }
+    };
+    for (const [id, g] of this.studio.parts) {
+      const { head, stand } = g.userData;
+      if (!head || !g.visible) continue;
+      const o = find(this.api.state(), id);
+      if (!aimable(o)) continue;
+      const extent = o.type === "camera" ? 0.59 : -dimensions(o).depth - 0.8;
+      test(id, head.position, V(0, 0, extent).applyMatrix4(head.matrixWorld));
+      if (stand.visible)
+        for (const rod of stand.userData.struts)
+          test(id, V(0, -0.5, 0).applyMatrix4(rod.matrixWorld), V(0, 0.5, 0).applyMatrix4(rod.matrixWorld));
+    }
+    return closest;
+  }
+  pick(e, hit = this.hit(e)) {
+    const id = hit?.object.userData.owner;
+    return id && id !== "paper" ? id : (this.nearbyDevice(e) ?? id);
   }
   down(e) {
     if (e.button !== 0 || this.drag) return;
     const handle = e.target.closest("[data-handle]");
     const target = handle?.dataset.handle === "target";
+    const moveGrip = handle?.dataset.handle === "move";
     const zoom = handle?.zoom;
     const axis = e.target.closest("[data-axis]")?.dataset.axis;
     const id = axis || handle ? this.api.id() : this.pick(e);
@@ -381,13 +462,15 @@ export class Room {
     }
     e.stopImmediatePropagation();
     if (id !== this.api.id()) this.api.select(id, false);
+    else if (this.api.mode() !== "move" && (moveGrip || (aiming && !target && !zoom)))
+      this.api.setMode("move");
     const o = find(this.api.state(), id);
     this.root.setPointerCapture(e.pointerId);
     const p = target ? aimPoint(this.api.state(), o) : pivot(o),
       origin = this.project(p),
       start = vec(e.clientX, e.clientY);
     const moveUp = e.shiftKey && o.type !== "model";
-    const rotate = !handle && (e.altKey || e.ctrlKey || this.api.mode() === "rotate" || aiming);
+    const rotate = !target && !zoom && (e.altKey || e.ctrlKey || this.api.mode() === "rotate");
     const lock = axis && axis !== "all" ? axis : moveUp ? "y" : null;
     const plane = new T.Plane().setFromNormalAndCoplanarPoint(
       target ? this.camera.getWorldDirection(V()) : Y,
@@ -418,6 +501,17 @@ export class Room {
     )
       this.surfaceClick = null;
     const d = this.drag;
+    if (!d && !e.buttons && e.pointerType !== "touch" && !this.hover) {
+      this.hover = requestAnimationFrame(() => {
+        this.hover = 0;
+        if (this.drag || this.orbiting) return;
+        const id = e.target === this.r.domElement && this.pick(e);
+        this.root.classList.toggle(
+          "over-device",
+          aimable(find(this.api.state(), id)) && !(id === this.api.id() && this.api.mode() === "rotate"),
+        );
+      });
+    }
     if (!d || d.pointer !== e.pointerId) return;
     e.stopImmediatePropagation();
     const { start, lock, rotate, old, o, p, plane, v, origin } = d;
