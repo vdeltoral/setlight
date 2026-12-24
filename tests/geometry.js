@@ -24,11 +24,15 @@ import {
   energy,
   clearance,
   face,
+  mirror,
+  isolate,
+  cameraFocus,
+  depthOfField,
 } from "../src/setup.js";
 import { POSES, loadFigure } from "../src/figure.js";
 import { Studio } from "../src/studio.js";
 import { loadSetup, encodeSetup, decodeSetup } from "../src/files.js";
-import { illuminate } from "../src/light.js";
+import { illuminate, meteredEV } from "../src/light.js";
 
 function camera(c) {
   const { aspect, fov } = optics(c);
@@ -40,6 +44,7 @@ function camera(c) {
   return cam;
 }
 await loadFigure();
+const near = (a, b, within = 1e-9) => assert.ok(Math.abs(a - b) < within, a + " is not near " + b);
 test("Every stock setup round trips and points the camera at the model", () => {
   for (const key of Object.keys(presets)) {
     const s = setup(key);
@@ -286,4 +291,75 @@ test("Invalid imports leave no partially valid setup", () => {
     mutate(s);
     assert.throws(() => loadSetup(JSON.stringify(s)));
   }
+});
+
+test("Mirroring moves everything across the center line and twice is a no-op", () => {
+  for (const key of Object.keys(presets)) {
+    const s = setup(key);
+    const before = structuredClone(s);
+    mirror(s);
+    for (const [i, g] of s.gear.entries()) near(g.x, -before.gear[i].x);
+    mirror(s);
+    for (const [i, g] of s.gear.entries())
+      for (const k of ["x", "y", "z", "yaw", "tilt", "roll"]) near(g[k], before.gear[i][k]);
+  }
+});
+test("Solo turns off the other lights in a copy", () => {
+  const s = setup("soft"),
+    [key, rim] = s.gear;
+  const alone = isolate(s, key.id);
+  const on = (o) => alone.gear.find((g) => g.id === o.id).enabled !== false;
+  assert.ok(on(key) && !on(rim));
+  assert.notEqual(rim.enabled, false);
+  assert.equal(isolate(s, null).gear.length, 2);
+});
+test("Focus follows the nearer eye and depth of field narrows with a wider aperture", () => {
+  const s = setup("soft"),
+    c = s.camera;
+  const eyes = cameraFocus(s);
+  c.z += 1;
+  assert.ok(cameraFocus(s) > eyes + 0.9);
+  c.focus = 4;
+  assert.equal(cameraFocus(s), 4);
+  const range = (f) => {
+    c.f = f;
+    const [a, b] = depthOfField(s);
+    assert.ok(a < 4 && b > 4);
+    return b - a;
+  };
+  assert.ok(range(1.4) < range(4) && range(4) < range(16));
+  // 85 mm at f/1.4 and 4 ft with 0.03 mm of blur is about 0.7 inches.
+  near(range(1.4) * 12, 0.65, 0.1);
+  c.lens = 12;
+  c.f = 22;
+  assert.equal(depthOfField(s)[1], Infinity);
+});
+test("Auto exposure offsets a change in output and gives up in the dark", () => {
+  const s = setup("soft");
+  near(meteredEV(s), 0, 0.11);
+  for (const g of s.gear) g.power /= 4;
+  near(meteredEV(s), 2, 0.11);
+  for (const g of s.gear) g.enabled = false;
+  assert.equal(meteredEV(s), null);
+});
+test("Links carry the whole setup and reject damaged or oversized ones", async () => {
+  for (const key of Object.keys(presets)) {
+    const s = setup(key);
+    const code = await encodeSetup(s);
+    assert.match(code, /^[\w-]+$/);
+    assert.ok(code.length < 2000, key + " is " + code.length);
+    assert.deepEqual(await decodeSetup(code), s);
+  }
+  const code = await encodeSetup(setup("soft"));
+  for (const bad of ["", "AAAA", "%", code.slice(0, -20), "A".repeat(200000)])
+    await assert.rejects(decodeSetup(bad));
+  const bomb = await encodeSetup({ ...setup("soft"), title: "x".repeat(3e7) });
+  await assert.rejects(decodeSetup(bomb));
+});
+test("Setups saved before focus and black and white still open", () => {
+  const s = setup("window");
+  delete s.camera.focus;
+  delete s.camera.mono;
+  const c = loadSetup(JSON.stringify(s)).camera;
+  assert.ok(!c.focus && !c.mono);
 });

@@ -1,11 +1,11 @@
 # Setlight
 
-Open `index.html` in a browser with WebGL 2 and hardware acceleration. The page includes the 3D model, previews and renderer. It works offline. Chrome on macOS is the tested browser.
+The website has a landing page at `/` and the studio at `/studio/`. `index.html` is the studio as one file: open it from disk in a browser with WebGL 2 and hardware acceleration. Chrome on macOS is the tested browser.
 
 ## First setup
 
 1. Choose **Soft portrait**. Press **B** to capture the camera image.
-2. Drag the key light closer to the model. Use **Shift** to raise or lower it. The camera keeps the exposure fixed.
+2. Drag the key light closer to the model. Use **Shift** to raise or lower it. The camera keeps the exposure fixed. **Auto exposure** in the Camera panel sets it again.
 3. Move the divider across the photo to compare shadows. Press **C** to hide or show the divider. Press **B** again to clear the reference.
 4. Select **Camera** in the scene list. Set the sensor and focal length, then choose a crop. The camera moves to frame the model. Changing only the focal length keeps the camera in place.
 5. Use **Save** for an editable setup. **Export** produces a camera image or a setup sheet with a floor plan, distances and equipment settings.
@@ -34,6 +34,10 @@ The last setup autosaves in browser storage when available. Save a setup file be
 | Add, duplicate, remove | A, Shift + D, Delete |
 | Undo | Control + Command + Z or Command + Z |
 | Redo | Command + Shift + Z |
+| Save a shot | N |
+| Solo the selected light | S |
+| Mirror the setup | M |
+| False color, clipping, off | E |
 | Camera grid | T |
 | Show all shortcuts | ? |
 
@@ -63,6 +67,14 @@ Choose **Window blinds** or add an **Optical snoot**. The slit, blinds and circl
 
 For a quick comparison, capture a reference with **B** in **Window blinds**, then set focus to 3 ft (0.91 m). The projected stripes soften. The camera keeps the portrait sharp. **Beam angle** changes the size of the projection. The amount of blur depends on the distance to the surface and the aperture of the simulated projector.
 
+## Shots, links and overlays
+
+**Save shot** keeps the photograph with its whole setup, up to 40 of them, in browser storage. Click a shot to restore it, or open its menu to compare, rename or delete it.
+
+**Export > Copy link** puts the setup in the address after `#`, so it is never sent to the server. Opening a link leaves the autosaved setup in place until the first edit.
+
+The **Overlays** menu has the composition grid, false color and a clipping warning. Exports and shots ignore them.
+
 ## Reading the preview
 
 The studio view uses work lights. Judge exposure in the camera view. While you adjust a light or reflector, the preview blends recent lighting samples to keep shadows steady. When you stop, the renderer finishes 128 samples at the new position. Let the yellow bar finish before capturing a comparison. Exports always use a fresh render.
@@ -71,11 +83,11 @@ The renderer samples both wings of a V-flat, the reflector, the floor and the pa
 
 Continuous sources use input watts and a dimmer percentage. Flash uses watt-seconds at full power and a fractional setting. Shutter time affects continuous light. ISO, aperture and EV compensation affect both types. The histogram samples the displayed image. Direct light readings show relative stops at the face, with the strongest source at 0 EV. Each reading uses a virtual receptor aimed at that light and excludes bounce.
 
-Fixture efficiency, temperature, gels and reflections are approximations. Confirm exposure with a meter or a test shot. The renderer uses a pinhole camera. Aperture changes exposure without simulating depth of field. Flash sync, lens distortion, exact manufacturer output and collisions between pieces of gear are outside the model.
+Fixture efficiency, temperature, gels and reflections are approximations. Confirm exposure with a meter or a test shot. Depth of field uses a thin lens. Flash sync, lens distortion, exact manufacturer output and collisions between pieces of gear are outside the model.
 
 ## Development
 
-Use Node 24 through fnm and pnpm 12. The committed HTML is the browser build. Edit the source and rebuild it before committing.
+Use Node 24 through fnm and pnpm 12. `pnpm build` writes the committed `index.html` and the website in `dist/`. Edit the source and rebuild before committing.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -84,8 +96,10 @@ pnpm test
 pnpm test:browser
 ```
 
-`pnpm dev` watches the source and serves only the built page on the loopback interface at port 5190. Refresh after an edit. The browser suite uses a temporary Chrome profile and checks both disk and HTTP loading. Run `pnpm thumbnails` after changing a preset or the renderer, then rebuild. The previews come from the same renderer as the camera view.
+`pnpm dev` watches the source and serves the website on the loopback interface at port 5190. Refresh after an edit. The browser suite runs its sections in parallel. Name one to run it alone, for example `node tests/browser.mjs links`. Run `pnpm thumbnails` after changing a preset or the renderer, then rebuild. The previews come from the same renderer as the camera view. `pnpm images` renders the landing page images and needs `cwebp`.
+
+`./deploy/deploy.sh` builds the website and deploys it as the Worker `setlight`.
 
 ## Assets
 
-The figure uses the MakeHuman base mesh (CC0), posed and converted by the included figure tool. The compiled mesh is included, so the app builds without MakeHuman. The bundled Three.js code includes its MIT license.
+The figure uses the MakeHuman base mesh (CC0), posed and converted by the included figure tool. The compiled mesh is included, so the app builds without MakeHuman. The figure tool writes the raw mesh, and `tools/pack.mjs` compresses it into `assets/figure.bin`. The landing page uses Archivo (SIL Open Font License). The bundled Three.js code includes its MIT license.

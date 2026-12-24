@@ -1,0 +1,13 @@
+{
+  "name": "Setlight",
+  "short_name": "Setlight",
+  "start_url": "/studio/",
+  "scope": "/studio/",
+  "display": "standalone",
+  "background_color": "#161719",
+  "theme_color": "#1f2023",
+  "icons": [
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

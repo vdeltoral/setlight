@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Setlight: a portrait lighting studio in the browser</title>
+    <meta
+      name="description"
+      content="A virtual portrait studio in the browser. Place lights, set the camera and see the photograph update."
+    />
+    <meta name="theme-color" content="#161719" />
+    <link rel="canonical" href="https://setlight.deltoralmedia.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Setlight" />
+    <meta
+      property="og:description"
+      content="A virtual portrait studio in the browser. Place lights, set the camera and see the photograph update."
+    />
+    <meta property="og:url" content="https://setlight.deltoralmedia.com/" />
+    <meta property="og:image" content="https://setlight.deltoralmedia.com/social.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A portrait lit from the left in the Setlight studio" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/site.css" />
+    <script src="/site.js" type="module"></script>
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/" aria-label="Setlight home"
+        ><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M3 9A15 15 0 0 1 16 1h3l-5 8Z" id="blade" />
+          <use href="#blade" transform="rotate(60 16 16)" />
+          <use href="#blade" transform="rotate(120 16 16)" />
+          <use href="#blade" transform="rotate(180 16 16)" />
+          <use href="#blade" transform="rotate(240 16 16)" />
+          <use href="#blade" transform="rotate(300 16 16)" /></svg
+        ><span>Setlight</span></a
+      >
+      <nav aria-label="Page">
+        <a href="#presets">Presets</a>
+        <a href="#camera">Camera</a>
+        <a href="#gear">Gear</a>
+      </nav>
+      <a class="button" href="/studio/">Open studio</a>
+    </header>
+    <main>
+      <section class="hero" id="hero">
+        <div class="photo">
+          <picture>
+            <source media="(max-width: 760px)" srcset="/img/hero/tall-06.webp" width="900" height="1400" />
+            <img
+              src="/img/hero/wide-06.webp"
+              width="1920"
+              height="1200"
+              alt="A studio portrait with the key light on the left"
+              fetchpriority="high"
+            />
+          </picture>
+          <canvas aria-hidden="true" hidden></canvas>
+        </div>
+        <div class="intro">
+          <h1>See the light before the shoot</h1>
+          <p>
+            Setlight is a virtual portrait studio in the browser. Place lights, flags and reflectors around a
+            model, and the photograph updates with every move.
+          </p>
+          <a class="button primary large" href="/studio/">Open studio</a>
+        </div>
+        <div class="sweep" hidden>
+          <label for="sweep">Key light</label>
+          <input type="range" id="sweep" min="0" max="20" step="0.01" value="6" />
+          <output for="sweep">48° left</output>
+        </div>
+      </section>
+
+      <section class="wide">
+        <div class="head">
+          <h2>The set and the photograph, side by side</h2>
+          <p>
+            Drag a light on the left and its shadow moves on the right. The set shows the height of each light
+            and its distance from the face. The camera view shows what a real one would record, including soft
+            shadow edges and the light that bounces off the floor.
+          </p>
+        </div>
+        <a class="screen" href="/studio/#preset=window">
+          <img
+            src="/img/studio.webp"
+            width="2880"
+            height="1800"
+            loading="lazy"
+            decoding="async"
+            alt="The Setlight studio with a window blind projection: the 3D set, the camera view, and the settings for the key light"
+          />
+        </a>
+      </section>
+
+      <section class="wide" id="presets">
+        <div class="head">
+          <h2>Fourteen setups to start from</h2>
+          <p>Each one opens in the studio with its lights in place, and every light can be moved.</p>
+        </div>
+        <ul class="contact">
+          <li>
+            <a href="/studio/#preset=soft">
+              <img
+                src="/img/preset-soft.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>Soft portrait</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=rembrandt">
+              <img
+                src="/img/preset-rembrandt.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>Rembrandt</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=clamshell">
+              <img
+                src="/img/preset-clamshell.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>Clamshell</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=split">
+              <img
+                src="/img/preset-split.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>Split light</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=cross">
+              <img
+                src="/img/preset-cross.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>Two rims</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=warm">
+              <img
+                src="/img/preset-warm.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>Warm &amp; cool</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=white">
+              <img
+                src="/img/preset-white.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>High key</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=floor">
+              <img
+                src="/img/preset-floor.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>Floor portrait</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=window">
+              <img
+                src="/img/preset-window.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>Window blinds</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=loop">
+              <img
+                src="/img/preset-loop.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>Loop</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=butterfly">
+              <img
+                src="/img/preset-butterfly.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>Butterfly</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=short">
+              <img
+                src="/img/preset-short.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>Short light</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=silhouette">
+              <img
+                src="/img/preset-silhouette.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>Silhouette</span>
+            </a>
+          </li>
+          <li>
+            <a href="/studio/#preset=single">
+              <img
+                src="/img/preset-single.webp"
+                width="640"
+                height="960"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span>One light</span>
+            </a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="split" id="camera">
+        <div class="wipe" data-wipe>
+          <img src="/img/exposure-0.webp" width="800" height="1000" loading="lazy" alt="Butterfly lighting" />
+          <img
+            class="over"
+            src="/img/exposure-1.webp"
+            width="800"
+            height="1000"
+            loading="lazy"
+            alt="The same portrait in false color"
+          />
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="0.1"
+            value="50"
+            aria-label="Compare photo and false color"
+          />
+          <i aria-hidden="true"></i>
+        </div>
+        <div class="copy">
+          <h2>Read the exposure on the face</h2>
+          <p>
+            False color shows which parts of the picture are clipped and which sit at middle gray. There is
+            also a histogram, a clipping warning and a meter reading for each light in stops.
+          </p>
+          <ul class="legend">
+            <li><i class="c1"></i>Black</li>
+            <li><i class="c2"></i>Shadow</li>
+            <li><i class="c3"></i>Mid gray</li>
+            <li><i class="c4"></i>Light skin</li>
+            <li><i class="c5"></i>Highlight</li>
+            <li><i class="c6"></i>Clipped</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="split flip">
+        <div class="lens" data-lens>
+          <img
+            src="/img/aperture-1.2.webp"
+            width="1200"
+            height="800"
+            loading="lazy"
+            alt="The portrait at f/1.2, with the lights behind the model blurred"
+          />
+          <img
+            src="/img/aperture-16.webp"
+            width="1200"
+            height="800"
+            loading="lazy"
+            alt="The portrait at f/16, with the lights behind the model sharp"
+            hidden
+          />
+        </div>
+        <div class="copy">
+          <h2>Choose the lens and aperture</h2>
+          <p>
+            Focal lengths run from 12 to 200 mm on six sensor sizes. Background blur is worked out from the
+            lens, the aperture and the distances. Focus can follow the eyes or stay where it is set.
+          </p>
+          <div class="segment" role="group" aria-label="Aperture" data-aperture>
+            <button type="button" aria-pressed="true">f/1.2</button>
+            <button type="button" aria-pressed="false">f/16</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="wide shots">
+        <div class="head">
+          <h2>Keep each version</h2>
+          <p>
+            Save a shot before trying something else. Any shot can be compared against the live photograph
+            with a divider, or restored with all of its settings.
+          </p>
+        </div>
+        <img
+          src="/img/shots.webp"
+          width="1400"
+          height="248"
+          loading="lazy"
+          alt="Four saved shots of one portrait with different output, size and color temperature"
+        />
+      </section>
+
+      <section class="split sheet">
+        <div class="paper">
+          <img
+            src="/img/sheet.webp"
+            width="1440"
+            height="1112"
+            loading="lazy"
+            alt="A setup sheet with the portrait, a floor plan and the settings for each light"
+          />
+        </div>
+        <div class="copy">
+          <h2>Take the plan to the set</h2>
+          <p>
+            The setup sheet prints the photograph beside a floor plan, with the position and power of every
+            light. A shared link opens the same setup in another browser.
+          </p>
+        </div>
+      </section>
+
+      <section class="wide" id="gear">
+        <div class="head">
+          <h2>Gear in the studio</h2>
+          <p>
+            Output is an estimate based on typical fixtures, so exposure still needs a meter or a test shot on
+            the day.
+          </p>
+        </div>
+        <dl class="gear">
+          <div>
+            <dt>Modifiers</dt>
+            <dd>Octabox, softbox, square softbox, stripbox, umbrella, beauty dish, standard reflector</dd>
+          </div>
+          <div>
+            <dt>Projection</dt>
+            <dd>Optical snoot with slit, blinds and circle gobos, and a focus ring</dd>
+          </div>
+          <div>
+            <dt>Panels</dt>
+            <dd>V-flats, flags, and reflectors in white, silver, gold and black</dd>
+          </div>
+          <div>
+            <dt>Power</dt>
+            <dd>Continuous light in watts or strobe in watt-seconds, with color temperature and gels</dd>
+          </div>
+          <div>
+            <dt>Camera</dt>
+            <dd>Full frame, two APS-C sizes, Micro Four Thirds, 1-inch and 44×33 medium format</dd>
+          </div>
+          <div>
+            <dt>Model</dt>
+            <dd>Four poses and adjustable height</dd>
+          </div>
+          <div>
+            <dt>Export</dt>
+            <dd>Photograph, setup sheet, link and editable setup file</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="end">
+        <h2>Set up the first light</h2>
+        <p>
+          No account or install. Setups stay in the browser, and the studio opens offline after the first
+          visit.
+        </p>
+        <a class="button primary large" href="/studio/">Open studio</a>
+      </section>
+    </main>
+    <footer>
+      <span class="brand"
+        ><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
+          <use href="#blade" transform="rotate(0 16 16)" />
+          <use href="#blade" transform="rotate(60 16 16)" />
+          <use href="#blade" transform="rotate(120 16 16)" />
+          <use href="#blade" transform="rotate(180 16 16)" />
+          <use href="#blade" transform="rotate(240 16 16)" />
+          <use href="#blade" transform="rotate(300 16 16)" /></svg
+        ><span>Setlight</span></span
+      >
+      <a href="/licenses.txt">Licenses</a>
+    </footer>
+  </body>
+</html>

@@ -9,12 +9,15 @@
     "test": "node tests/run.mjs",
     "test:browser": "node tests/browser.mjs",
     "thumbnails": "node tools/thumbnails.mjs",
-    "format": "prettier --write src tests/*.mjs tests/*.js tools/*.mjs tools/*.js build.mjs"
+    "format": "prettier --write src tests/*.mjs tests/*.js tools/*.mjs tools/*.js build.mjs site/*.html site/*.css site/*.js",
+    "images": "node tools/site.mjs"
   },
   "devDependencies": {
+    "@fontsource-variable/archivo": "5.3.1",
     "esbuild": "0.28.2",
     "playwright-core": "1.66.1",
     "prettier": "3.8.1",
-    "three": "0.188.0"
+    "three": "0.188.0",
+    "wrangler": "4.177.0"
   }
 }

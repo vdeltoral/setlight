@@ -179,8 +179,8 @@ Use the system sans serif with tabular figures. Use 14px for the selected object
 Studio and Camera share the space left of the inspector (23vw, bounded by 314px and 374px). Keep the portrait centered at its camera aspect ratio. A horizontal preset strip runs below both views.
 
 - At 1200px or narrower, the sidebar shrinks to 302px.
-- At 970px or narrower, switch between Studio and Camera above the view. The sidebar takes 296px.
-- At 720px or narrower, stack the inspector below the view. Scroll the Scene list horizontally. Move Presets into the view selector.
+- At 970px or narrower, switch between Studio and Camera above the view. Studio keeps the photograph in a narrow column beside it. The sidebar takes 296px.
+- At 720px or narrower, stack the inspector below the view. Scroll the Scene list horizontally. Move Presets and Shots into the view selector.
 - In landscape up to 560px high, keep the inspector beside the view from 550px wide. Use the Presets menu up to 970px wide.
 
 ## Elevation & Depth
@@ -198,7 +198,13 @@ Keep panel edges square. Round fields (5px) and buttons (6px). Joined toolbar bu
 - Inspector segments use a lighter gray fill for the selected option. Separate groups of fields with a thin line.
 - Pair inspector sliders with numeric fields. Temperature and white balance use an orange-to-blue track. Other tracks fill with amber.
 - Preset buttons show a cropped preview above the name. Outline the selected preview and caption together.
+- The strip below the views switches between Presets and Shots. Both use the same tile.
+- Drag an inspector label sideways to change its value. Double-click a slider for its default.
 - Menus open beside the trigger. Escape returns focus to it. Disable transitions and animations when reduced motion is requested.
+
+## Landing page
+
+The landing page at `/` uses the same graphite and amber with Archivo, set wide for headings and at normal width for text. Every picture comes from the studio's renderer. The hero blends 21 renders so its key light can be moved, and that sweep is the only entrance motion.
 
 ## Do's and Don'ts
 
