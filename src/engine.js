@@ -203,6 +203,75 @@ const lightMaterial = new THREE.ShaderMaterial({
     }`,
 });
 
+// The preview carries linear light between edits. Alpha holds the distance to
+// the visible surface so a moving panel cannot leave an afterimage on the model.
+const previewMaterial = new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  depthTest: false,
+  depthWrite: false,
+  uniforms: {
+    sum: { value: null },
+    surface: { value: null },
+    previous: { value: null },
+    normals: { value: null },
+    albedo: { value: null },
+    radius: { value: 0 },
+    eye: { value: new THREE.Vector3() },
+    lastEye: { value: new THREE.Vector3() },
+    lastClip: { value: new THREE.Matrix4() },
+    reproject: { value: false },
+    scale: { value: 1 },
+    weight: { value: 0 },
+  },
+  vertexShader: quadVert,
+  fragmentShader: `
+    out vec4 o; in vec2 uv0;
+    uniform sampler2D sum, surface, previous, normals, albedo;
+    uniform float radius;
+    uniform float scale, weight; uniform bool reproject;
+    uniform vec3 eye, lastEye; uniform mat4 lastClip;
+    // Filter only fresh, undersampled lighting. Reject other surfaces and
+    // restore the local material so detail in the skin and clothing survives.
+    vec3 smoothLight(vec4 P,vec3 color){
+      if(radius<=0. || P.a==${MAT.eye}. || P.a==${MAT.hair}. || P.a==0.) return color;
+      vec3 N=texture(normals,uv0).xyz;
+      vec3 base=max(texture(albedo,uv0).rgb,vec3(.02));
+      vec3 accum=1.5*color/base;
+      float total=1.5;
+      vec2 texel=radius/vec2(textureSize(sum,0));
+      vec2 dir=vec2(1.,0.);
+      for(int i=0;i<12;i++){
+        float f=(float(i)+.5)/12.;
+        vec2 p=uv0+dir*texel*sqrt(f);
+        dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
+        vec4 samplePos=texture(surface,p);
+        vec3 n=texture(normals,p).xyz;
+        float k=smoothstep(.95,.999,dot(n,N))*(1.-smoothstep(.008,.05,abs(dot(N,samplePos.xyz-P.xyz))));
+        if(samplePos.a!=P.a || k<=0.)continue;
+        k*=1.-.72*f;
+        accum+=k*texture(sum,p).rgb/max(texture(albedo,p).rgb,vec3(.02));
+        total+=k;
+      }
+      return base*accum/total;
+    }
+    void main(){
+      vec4 P=texture(surface, uv0);
+      float d=P.a>0.?distance(P.xyz,eye):0.;
+      o=vec4(smoothLight(P,texture(sum,uv0).rgb)*scale,d);
+      if(weight<=0. || d<=0.) return;
+      vec2 uv=uv0;
+      if(reproject){
+        vec4 q=lastClip*vec4(P.xyz,1.);
+        uv=q.xy/q.w*.5+.5;
+        if(q.w<=0. || any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.))))return;
+      }
+      vec4 prior=texture(previous,uv);
+      float depth=distance(P.xyz,lastEye);
+      float visible=1.-smoothstep(.009,.035,abs(prior.a-depth)/max(1.,depth*.2));
+      o.rgb=mix(o.rgb,prior.rgb,weight*visible);
+    }`,
+});
+
 const showMaterial = new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3,
   depthTest: false,
@@ -213,7 +282,12 @@ const showMaterial = new THREE.ShaderMaterial({
     out vec4 o; in vec2 uv0; uniform sampler2D sum; uniform float scale;
     vec3 curve(vec3 x){ x *= .9; return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
     vec3 srgb(vec3 c){ return mix(c*12.92, 1.055*pow(c,vec3(1./2.4))-.055, step(.0031308,c)); }
-    void main(){ o = vec4(srgb(curve(texture(sum,uv0).rgb*scale)),1.); }`,
+    void main(){
+      vec3 c=srgb(curve(texture(sum,uv0).rgb*scale));
+      // Fixed, sub-code-value dither for smooth 8-bit backdrop gradients.
+      float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
+      o=vec4(c+noise/255.,1.);
+    }`,
 });
 
 // One analytical reflection per emitter, including rectangular catchlights.
@@ -294,6 +368,10 @@ export class View {
     if (this.g && this.w === w && this.h === h) return;
     this.g?.dispose();
     this.sum?.dispose();
+    this.previous?.dispose();
+    this.composite?.dispose();
+    this.previous = this.composite = null;
+    this.clearPreview();
     this.w = w;
     this.h = h;
     const near = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
@@ -304,6 +382,12 @@ export class View {
       depthBuffer: false,
     });
     this.count = 0;
+  }
+  clearPreview() {
+    this.offset = 0;
+    this.history = false;
+    this.resolved = false;
+    this.persistence = 1;
   }
 }
 
@@ -392,7 +476,7 @@ export class Engine {
     }
   }
 
-  frame({ headCenter, headRadius, soft = 2, env }) {
+  frame({ headCenter, headRadius, soft = 2, env, sampleOffset = 0 }) {
     lightMaterial.uniforms.soft.value = soft;
     const r = this.renderer,
       active = this.views.filter((v) => v.on && v.count < PASSES);
@@ -421,7 +505,9 @@ export class Engine {
     }
 
     for (let k = 0; k < n; k++) {
-      const i = first + k;
+      // Advance around the same sequence during drags instead of replaying
+      // the same two hard shadows on every input event.
+      const i = (first + k + sampleOffset) % PASSES;
       for (const s of this.sources) {
         const q = s.sample(i, frac(i * 0.7548776662466927 + 0.31), frac(i * 0.5698402909980532 + 0.17));
         if (!q) continue;
@@ -494,7 +580,58 @@ export class Engine {
     return true;
   }
 
-  show(view, env) {
+  // Save only frames that reached the screen. Never feed the preview back into
+  // the photographic sum. Every edit still resolves to its own 128 samples.
+  hold(view, env) {
+    if (!view.count) return;
+    if (!view.resolved) this.resolvePreview(view, env, 0);
+    [view.previous, view.composite] = [view.composite, view.previous];
+    view.lastClip.multiplyMatrices(view.camera.projectionMatrix, view.camera.matrixWorldInverse);
+    view.lastEye.copy(view.camera.position);
+    view.offset = (view.offset + view.count) % PASSES;
+    view.history = true;
+    view.resolved = false;
+  }
+  resolvePreview(view, env, weight) {
+    if (!view.previous) {
+      const options = { type: THREE.HalfFloatType, depthBuffer: false };
+      view.previous = new THREE.WebGLRenderTarget(view.w, view.h, options);
+      view.composite = new THREE.WebGLRenderTarget(view.w, view.h, options);
+      view.lastClip = new THREE.Matrix4();
+      view.lastEye = new THREE.Vector3();
+    }
+    const u = previewMaterial.uniforms,
+      c = view.camera;
+    u.sum.value = view.sum.texture;
+    u.surface.value = view.g.textures[0];
+    u.normals.value = view.g.textures[1];
+    u.albedo.value = view.g.textures[2];
+    u.radius.value = !this.sources.some((l) => l.gobo)
+      ? Math.min(14, view.h * 0.012) * (1 - THREE.MathUtils.smoothstep(view.count, 2, 24))
+      : 0;
+    u.previous.value = weight ? view.previous.texture : null;
+    u.eye.value.copy(c.position);
+    u.lastEye.value.copy(view.lastEye);
+    u.lastClip.value.copy(view.lastClip);
+    u.reproject.value = !new THREE.Matrix4()
+      .multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)
+      .equals(view.lastClip);
+    u.scale.value = env.exposure / view.count;
+    u.weight.value = weight;
+    this.quad.material = previewMaterial;
+    this.renderer.setRenderTarget(view.composite);
+    this.renderer.render(this.quadScene, this.quadCam);
+  }
+  show(view, env, preview = false) {
+    // Warm up the filter during the first render, before the first drag.
+    const mixed = preview && view.count < 48;
+    view.resolved = mixed || (preview && view.count === PASSES);
+    if (view.resolved) {
+      const weight = view.history
+        ? (1 - THREE.MathUtils.smoothstep(view.count, 8, 48)) * Math.exp(-view.count / view.persistence)
+        : 0;
+      this.resolvePreview(view, env, weight);
+    }
     const r = this.renderer,
       { x, y, w, h } = view.rect,
       u = showMaterial.uniforms;
@@ -502,8 +639,8 @@ export class Engine {
     r.setViewport(x, y, w, h);
     r.setScissor(x, y, w, h);
     r.setScissorTest(true);
-    u.sum.value = view.sum.texture;
-    u.scale.value = env.exposure / Math.max(view.count, 1);
+    u.sum.value = mixed ? view.composite.texture : view.sum.texture;
+    u.scale.value = mixed ? 1 : env.exposure / Math.max(view.count, 1);
     this.quad.material = showMaterial;
     r.render(this.quadScene, this.quadCam);
     r.setScissorTest(false);

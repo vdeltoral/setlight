@@ -65,7 +65,9 @@ For a quick comparison, capture a reference with **B** in **Window blinds**, the
 
 ## Reading the preview
 
-The studio view uses work lights. Judge exposure in the camera view. The yellow bar tracks 128 rendering samples for soft shadows, catchlights and reflected light. Wait for the bar to disappear before capturing a comparison. The renderer samples both wings of a V-flat, the reflector, the floor and the paper. It supports up to 12 lights and 24 total pieces of gear.
+The studio view uses work lights. Judge exposure in the camera view. While you adjust a light or reflector, the preview blends recent lighting samples to keep shadows steady. When you stop, the renderer finishes 128 samples at the new position. Let the yellow bar finish before capturing a comparison. Exports always use a fresh render.
+
+The renderer samples both wings of a V-flat, the reflector, the floor and the paper. It supports up to 12 lights and 24 total pieces of gear.
 
 Continuous sources use input watts and a dimmer percentage. Flash uses watt-seconds at full power and a fractional setting. Shutter time affects continuous light. ISO, aperture and EV compensation affect both types. The histogram samples the displayed image. Direct light readings show relative stops at the face, with the strongest source at 0 EV. Each reading uses a virtual receptor aimed at that light and excludes bounce.
 

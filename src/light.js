@@ -126,6 +126,7 @@ function blocked(planes, from, to, ignore) {
 }
 function reflected(lights, planes, target) {
   const points = [];
+  const neck = target.clone().addScaledVector(Y, -0.6);
   let weight = 0;
   for (const b of planes) {
     const N = 60,
@@ -154,7 +155,13 @@ function reflected(lights, planes, target) {
         const p = pos.clone().addScaledVector(normal, 0.085);
         const n = shiny ? incident.reflect(normal) : normal;
         const r = (Math.abs(n.y) > 0.9 ? V(1, 0, 0) : Y.clone()).cross(n).normalize();
-        const score = power.length() / (4 + p.distanceToSquared(target));
+        // A silver or gold panel sends much of its energy into a narrow lobe.
+        // Sample the rays reaching the portrait more often, compensating below.
+        let score = power.length() / (4 + p.distanceToSquared(target));
+        if (shiny) {
+          const lobeAt = (pt) => Math.max(0, pt.clone().sub(p).normalize().dot(n)) ** 18;
+          score *= 0.4 + 4.75 * (lobeAt(target) + lobeAt(neck));
+        }
         weight += score;
         points.push({ p, n, r, u: n.clone().cross(r), power, lobe: shiny ? 18 : 1, score, limit: weight });
       }

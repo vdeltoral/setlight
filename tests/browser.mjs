@@ -90,6 +90,63 @@ async function redraw() {
       ),
   );
 }
+async function lightingMotion() {
+  await click("[data-key=clamshell]");
+  await select("disc");
+  await stable();
+  // Check the penumbra under the chin on every presented frame, including
+  // the transition from a converged image to a moving reflector and back.
+  const probe = await page.evaluateHandle(() => {
+    const photo = document.querySelector("#photo");
+    const canvas = document.createElement("canvas");
+    canvas.width = 24;
+    canvas.height = 29;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    let previous,
+      request,
+      peak = 0,
+      frames = 0;
+    const sample = () => {
+      ctx.drawImage(
+        photo,
+        (photo.width * 78) / 180,
+        (photo.height * 122) / 270,
+        (photo.width * 24) / 180,
+        (photo.height * 29) / 270,
+        0,
+        0,
+        24,
+        29,
+      );
+      const data = ctx.getImageData(0, 0, 24, 29).data;
+      const luminance = (img, i) => 0.2126 * img[i] + 0.7152 * img[i + 1] + 0.0722 * img[i + 2];
+      if (previous) {
+        let delta = 0;
+        for (let i = 0; i < data.length; i += 4)
+          delta += Math.abs(luminance(data, i) - luminance(previous, i));
+        peak = Math.max(peak, delta / (24 * 29));
+        if (delta > 0) frames++;
+      }
+      previous = data;
+      request = requestAnimationFrame(sample);
+    };
+    sample();
+    return () => {
+      cancelAnimationFrame(request);
+      return { peak, frames };
+    };
+  });
+  await drag("#room .knob.x", 14, 0);
+  await stable();
+  const { peak, frames } = await probe.evaluate((f) => f());
+  await probe.dispose();
+  assert.ok((await read()).gear[1].x > 0);
+  assert.ok(frames >= 3, "The live preview must respond during the drag");
+  assert.ok(peak < 12, "Reflector motion flashed by " + peak + " levels under the chin");
+  await btn("Turn off Key light");
+  assert.deepEqual(await pixels(), [0, 0, 0]);
+  console.log("Continuous reflector motion, shadow stability and clearing previous light passed");
+}
 async function aimControls() {
   const position = ({ x, y, z }) => [x, y, z];
   const center = async (q) => {
@@ -389,6 +446,7 @@ try {
   assert.deepEqual(await pixels(), [0, 0, 0]);
   await btn("Reset preset");
   console.log("Exposure, source controls, history and reset passed");
+  await lightingMotion();
   await aimControls();
   await studioInteractions();
   await drag("#room .knob.y", 0, -50);

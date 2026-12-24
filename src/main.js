@@ -112,7 +112,7 @@ function recalc() {
   const s = state();
   studio.set(s);
   room.dirty();
-  photo.set(s);
+  photo.set(s, true);
   layoutPhoto();
   if ($("#mat").clientWidth) photo.start();
 }
@@ -259,12 +259,13 @@ function resize() {
     photo.start();
   } else photo.stop();
 }
-function progress(x) {
+function progress(x, moving = false) {
   const p = $("#progress");
   const pct = Math.round(x * 100);
-  rendering.textContent = x >= 1 || busy ? "" : "Rendering " + pct + "%";
+  const visible = x < 1 && !busy && !moving;
+  rendering.textContent = visible ? "Rendering " + pct + "%" : "";
   p.style.transform = "scaleX(" + x + ")";
-  p.style.opacity = x >= 1 ? 0 : 1;
+  p.style.opacity = visible ? 1 : 0;
   p.setAttribute("aria-valuenow", pct);
   if (busy) $("#dialog progress").value = x;
 }

@@ -3,6 +3,28 @@ import { Engine, View, PASSES } from "./engine.js";
 import { at, axes, optics, clamp, modelScale } from "./setup.js";
 import { illuminate } from "./light.js";
 
+// Fast light sweeps and fine projected patterns need less persistence than
+// the small, noisy changes from moving a reflector.
+function persistence(before, after, head) {
+  if (before.length !== after.length) return 2;
+  let change = 0;
+  for (const [i, l] of after.entries()) {
+    const old = before[i];
+    const travel = l.position.distanceTo(old.position) / Math.max(1, l.position.distanceTo(head));
+    const turn = l.forward.distanceTo(old.forward);
+    const roll = l.up.distanceTo(old.up);
+    const power = l.glow.distanceTo(old.glow) / Math.max(0.001, l.glow.length(), old.glow.length());
+    const motion = l.gobo
+      ? 45 * (travel + turn) +
+        19 * roll +
+        4 * Math.abs(l.goboScale - old.goboScale) +
+        Math.abs(1 / l.focus - 1 / old.focus)
+      : 3 * travel + 1.4 * turn + 0.4 * roll;
+    change = Math.max(change, motion, power);
+  }
+  return 2 / (0.095 + Math.min(1.4, change));
+}
+
 export class Photo {
   constructor(canvas, studio, progress) {
     this.studio = studio;
@@ -22,7 +44,23 @@ export class Photo {
     this.view.rect = { x: 0, y: 0, w, h };
     this.engine.renderer.setSize(w, h, false);
   }
-  set(s) {
+  set(s, preview = false) {
+    this.changedAt = performance.now();
+    const e = this.engine;
+    // Reuse illumination for a continuous edit, but never across a change of
+    // setup, subject, modifier, power switch or output destination.
+    const key =
+      preview &&
+      JSON.stringify([
+        s.preset,
+        s.model,
+        s.paper,
+        s.gear.map((o) => [o.id, o.type, o.mod, o.enabled, o.finish]),
+      ]);
+    if (preview && key === this.previewKey && this.view.w && this.lighting) {
+      e.hold(this.view, this.lighting);
+    } else this.view.clearPreview();
+    this.previewKey = key;
     const c = s.camera,
       { fov, aspect } = optics(c),
       cam = this.camera;
@@ -35,7 +73,7 @@ export class Photo {
     cam.updateMatrixWorld();
     this.lighting = illuminate(s);
     this.headRadius = 0.62 * modelScale(s.model);
-    const e = this.engine;
+    this.view.persistence = persistence(e.sources, this.lighting.sources, this.studio.head);
     e.sources = this.lighting.sources;
     e.bounces = this.lighting.bounces;
     e.setFigure(this.studio.eyes, this.studio.forward);
@@ -44,9 +82,14 @@ export class Photo {
   render(batch) {
     const e = this.engine;
     e.batch = batch;
-    e.frame({ env: this.lighting, headCenter: this.studio.head, headRadius: this.headRadius });
-    e.show(this.view, this.lighting);
-    this.progress?.(this.view.count / PASSES);
+    e.frame({
+      env: this.lighting,
+      headCenter: this.studio.head,
+      headRadius: this.headRadius,
+      sampleOffset: this.view.offset,
+    });
+    e.show(this.view, this.lighting, !!this.previewKey);
+    this.progress?.(this.view.count / PASSES, this.view.history && performance.now() - this.changedAt < 140);
   }
   start() {
     if (this.request) return;
@@ -58,7 +101,11 @@ export class Photo {
         const dt = now - last;
         this.step = clamp(this.step + (dt < 19 ? 0.35 : dt > 32 ? -1 : 0), 1, 7);
       }
-      this.render(this.view.count === 0 ? 2 : Math.round(this.step));
+      // Keep the work per frame steady between pointer events. Larger batches
+      // can refine the final position after the input pauses.
+      const moving = this.view.history && now - this.changedAt < 55;
+      const first = this.view.history ? 2 : clamp(Math.floor(10 / (1 + this.engine.sources.length)), 2, 6);
+      this.render(this.view.count === 0 ? first : Math.min(moving ? 2 : 7, Math.round(this.step)));
       last = now;
       if (this.engine.busy) this.request = requestAnimationFrame(tick);
     };
