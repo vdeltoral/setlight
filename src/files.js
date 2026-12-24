@@ -18,6 +18,10 @@ import {
   face,
   dimensions,
   beamAngle,
+  isSnoot,
+  focusDistance,
+  minFocus,
+  maxFocus,
   aimPoint,
   frame,
   rad,
@@ -63,13 +67,15 @@ function check(pass) {
 function parseObject(o, template) {
   const out = {};
   for (const key of Object.keys(template)) {
-    const v = o[key] === undefined && ["height", "aim", "beam"].includes(key) ? template[key] : o[key];
+    const v =
+      o[key] === undefined && ["height", "aim", "beam", "focus"].includes(key) ? template[key] : o[key];
     if (key === "aim") {
       check(v === null || (!o.track && typeof v === "object" && !Array.isArray(v)));
       out.aim = v === null ? null : parseObject(v, { x: 0, y: 0, z: 0 });
       continue;
     }
     if (key === "beam") check(v === 0 || (Number.isInteger(v) && v >= 10 && v <= 100));
+    else if (key === "focus") check(v === 0 || (Number.isFinite(v) && v >= minFocus && v <= maxFocus));
     else if (key === "id") check(typeof v === "string" && /^[A-Za-z][A-Za-z0-9]{0,20}$/.test(v));
     else if (key === "type") check(v === template.type);
     else if (key === "name") check(typeof v === "string" && v.length > 0 && v.length <= 40);
@@ -246,7 +252,9 @@ export function sheet(s, photo) {
     const mod = o.type === "light" ? dimensions(o) : null;
     const info = mod
       ? [
-          mod.label + (beamAngle(o) ? " · " + beamAngle(o) + "°" : ""),
+          mod.label +
+            (beamAngle(o) ? " · " + beamAngle(o) + "°" : "") +
+            (isSnoot(o) ? (o.focus ? " · Focus " : " · AF ") + foot(focusDistance(s, o)) : ""),
           Math.round(mod.width * 12) + " × " + Math.round(mod.height * 12) + " in",
           o.mode === "led" ? o.watts + " W at " + o.power + "%" : o.ws + " Ws at 1/" + 2 ** o.stops,
           o.kelvin + " K",

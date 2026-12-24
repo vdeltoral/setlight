@@ -43,6 +43,18 @@ export const beamAngle = (l) => {
   const m = mods[l.mod];
   return l.mod === "hard" || m.gobo ? l.beam || 2 * m.cone[0] : 0;
 };
+export const isSnoot = (o) => o?.type === "light" && !!mods[o.mod].gobo;
+export const minFocus = 0.5,
+  maxFocus = 320;
+export function focusDistance(s, light) {
+  if (light.focus) return light.focus;
+  const subject = face(s).sub(at(light));
+  const axial = subject.dot(axes(light).forward);
+  return clamp(axial > 0 ? axial : subject.length(), minFocus, maxFocus);
+}
+export function toggleFocus(s, light) {
+  light.focus = light.focus ? 0 : focusDistance(s, light);
+}
 export const dimensions = (l) => {
   const m = mods[l.mod],
     k = l.size / 1200;
@@ -253,6 +265,7 @@ export function light(id, name, mod, x, y, z, power, kelvin = 5600) {
     kelvin,
     boom: 0,
     beam: 0,
+    focus: 0,
     size: 100,
     watts: 300,
     ws: 400,
@@ -280,7 +293,7 @@ export function passive(type, id, name, x, y, z, finish = "white") {
 export function add(s, type, mod = "octa", source) {
   const n = s.gear.filter((o) => o.type === type).length + 1;
   const id = "g" + s.next++,
-    name = roleNames[type] + " " + n,
+    name = (type === "light" && mods[mod]?.gobo ? "Optical snoot" : roleNames[type]) + " " + n,
     sign = n % 2 ? -1 : 1,
     m = s.model,
     f = face(s);

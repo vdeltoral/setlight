@@ -15,6 +15,7 @@ import {
   pop,
 } from "./ui.js";
 import { icon } from "./icons.js";
+import { dial } from "./dial.js";
 import {
   at,
   add,
@@ -30,6 +31,11 @@ import {
   mods,
   dimensions,
   beamAngle,
+  isSnoot,
+  focusDistance,
+  toggleFocus,
+  minFocus,
+  maxFocus,
   sensors,
   optics,
   pose,
@@ -203,7 +209,7 @@ export class Inspector {
     this.api = api;
     this.tab = "settings";
     const addItem = (type, mod) => () => api.edit(() => api.select(add(api.state(), type, mod)));
-    const items = () => {
+    this.items = () => {
       const gear = api.state().gear;
       const full = gear.length >= 24,
         max = full || gear.filter((o) => o.type === "light").length >= 12;
@@ -213,12 +219,13 @@ export class Inspector {
         [addItem("light", "strip"), "Stripbox", "strip", max],
         [addItem("light", "umbrella"), "Umbrella", "umbrella", max],
         [addItem("light", "hard"), "Hard light", "light", max],
+        [addItem("light", "spot"), "Optical snoot", "lens", max],
         [addItem("flat"), "V-flat", "flat", full],
         [addItem("bounce"), "Reflector", "bounce", full],
         [addItem("flag"), "Flag", "flag", full],
       ];
     };
-    this.add = menu("plus", "Add", "Add equipment  A", items, "primary");
+    this.add = menu("plus", "Add", "Add equipment  A", this.items, "primary");
     $("#scenebar").append(heading("scene", "Scene"), spacer(), this.add);
   }
   list() {
@@ -368,6 +375,50 @@ export class Inspector {
         (v) => (o[key] = v / factor),
       );
     const section = (...kids) => box.append(node("div", "block", ...kids));
+    const focusControl = () => {
+      if (!isSnoot(o)) return null;
+      const get = () => focusDistance(s, o);
+      const set = (v) => {
+        o.focus = v;
+      };
+      const ring = dial(api, {
+        get,
+        set,
+        spec: () => ({
+          title: "Snoot focus",
+          min: minFocus,
+          max: maxFocus,
+          log: true,
+          step: 0.01,
+          format: (v) => +(v * factor).toFixed(v * factor < 10 ? 2 : 1) + " " + api.unit(),
+        }),
+      });
+      ui.sync(ring.refresh);
+      const entry = numeric(
+        "Focus distance",
+        minFocus * factor,
+        maxFocus * factor,
+        0.01,
+        api.unit(),
+        () => get() * factor,
+        (v) => set(v / factor),
+      );
+      return node(
+        "div",
+        "snoot",
+        ring.el,
+        node(
+          "div",
+          "focus-fields",
+          toggle(
+            "Autofocus",
+            () => !o.focus,
+            () => toggleFocus(s, o),
+          ),
+          row("Focus", entry),
+        ),
+      );
+    };
     const beam = () =>
       beamAngle(o)
         ? slider(
@@ -470,6 +521,7 @@ export class Inspector {
       if (o.type === "light")
         section(
           beam(),
+          focusControl(),
           slider(
             "Stand offset",
             -6 * k,
@@ -503,10 +555,12 @@ export class Inspector {
           (mod) => {
             if (o.mod !== mod) {
               o.beam = 0;
+              if (!mods[mod].gobo) o.focus = 0;
               o.mod = mod;
             }
           },
         ),
+        focusControl(),
         beam(),
         slider(
           "Size",

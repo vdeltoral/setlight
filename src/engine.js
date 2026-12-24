@@ -168,12 +168,13 @@ const lightMaterial = new THREE.ShaderMaterial({
     cone: { value: new THREE.Vector2() },
     gobo: { value: 0 },
     goboScale: { value: 1 },
+    projectionShift: { value: new THREE.Vector2() },
     eye: { value: new THREE.Vector3() },
   },
   vertexShader: quadVert,
   fragmentShader: `
     out vec4 o; in vec2 uv0; uniform sampler2D gPos,gNor,gAlb,mapA,mapB; uniform mat4 mA,mB; uniform int kind, gobo, useA;
-    uniform vec3 lp,lf,lr,lu,intensity,eye; uniform vec2 cone; uniform float lobe, soft, goboScale; ${goboGLSL}
+    uniform vec3 lp,lf,lr,lu,intensity,eye; uniform vec2 cone,projectionShift; uniform float lobe, soft, goboScale; ${goboGLSL}
     float lit(sampler2D m, mat4 M, vec3 P, float d, float bias, out bool inside){
       vec4 q = M*vec4(P,1.); vec3 s = q.xyz/q.w*.5+.5; inside = q.w > 0. && s.x > .002 && s.x < .998 && s.y > .002 && s.y < .998;
       if(!inside) return 1.; float h = texture(m, s.xy).r; return h > d - bias ? 1. : 0.; }
@@ -186,7 +187,7 @@ const lightMaterial = new THREE.ShaderMaterial({
         vec2 c = vec2(dot(Q,lr),dot(Q,lu))/(1.+z)*.5+.5; float open = 0.; for(int j = 0; j < 9; j++) open += texture(mapB, c + vec2(j%3-1,j/3-1)*soft/384.).r < dq - .09 - .02*soft ? 0. : 1.; open /= 9.; if(open <= 0.) discard;
         o = vec4(open*al.rgb/3.14159*intensity*pow(cl,lobe)*(lobe+1.)*.5*ndl/max(d2,1.6), 0.); return; }
       if(kind == 0) e = max(cl,0.)*smoothstep(.2,.32,cl);           // diffusion: cosine
-      else { e = smoothstep(cone.x,cone.y,cl); if(gobo > 0 && e > 0.) e *= cookie(gobo, vec2(dot(-L,lr),dot(-L,lu))*goboScale/cl); }
+      else { e = smoothstep(cone.x,cone.y,cl); if(gobo > 0 && e > 0.) e *= cookie(gobo, (vec2(dot(-L,lr),dot(-L,lu))/cl + projectionShift)*goboScale); }
 
       if(e <= 0.) discard;
       bool inside = false; float s = 1., slope = clamp(1.-ndl,0.,1.);
@@ -432,6 +433,11 @@ export class Engine {
         u.lu.value.copy(s.up);
         u.gobo.value = s.gobo || 0;
         u.goboScale.value = s.goboScale || 1;
+        if (s.gobo) {
+          // Rays sampled across the lens agree on the pattern at the focus plane.
+          const offset = q.position.clone().sub(s.position).divideScalar(s.focus);
+          u.projectionShift.value.set(offset.dot(s.right), offset.dot(s.up));
+        }
         u.cone.value.set(...(s.cone || [0, 0]));
         u.intensity.value.copy(q.intensity);
         const toHead = headCenter ? headCenter.distanceTo(q.position) : 0;

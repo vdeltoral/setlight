@@ -1,5 +1,5 @@
 import { Color, MathUtils } from "three";
-import { axes, at, dimensions, emission, exposure, face, V, Y, rad } from "./setup.js";
+import { axes, at, dimensions, emission, exposure, face, focusDistance, V, Y, rad } from "./setup.js";
 import { finishes } from "./studio.js";
 import { cookie, PASSES } from "./engine.js";
 const { smoothstep } = MathUtils;
@@ -9,13 +9,14 @@ const tint = (hex) => {
   const c = new Color(hex);
   return V(c.r, c.g, c.b);
 };
-function source(l, c) {
+function source(l, s) {
   const position = at(l),
     basis = axes(l),
     { right, up, forward } = basis;
   const { width, height, sides, cone, gobo, goboScale = 1, eff } = dimensions(l);
   const output = cone ? eff / (tau * (1 - Math.cos(rad((cone[0] + cone[1]) / 2)))) : eff / PI;
-  const intensity = emission(l, c).multiplyScalar(output);
+  const intensity = emission(l, s.camera).multiplyScalar(output);
+  const focus = gobo ? focusDistance(s, l) : 0;
   const beam = cone?.map((v) => Math.cos(rad(v)));
   const round = sides !== 4;
   return {
@@ -26,6 +27,7 @@ function source(l, c) {
     cone: beam,
     gobo,
     goboScale,
+    focus,
     spread: cone ? 2 * cone[0] + 4 : 155,
     size: [width / 2, height / 2],
     round,
@@ -55,8 +57,11 @@ function source(l, c) {
       dir.normalize();
       const angle = dir.dot(forward);
       let k = cone ? smoothstep(angle, ...beam) : angle * smoothstep(angle, 0.2, 0.32);
-      if (gobo && k > 0)
-        k *= cookie(gobo, (dir.dot(right) * goboScale) / angle, (dir.dot(up) * goboScale) / angle);
+      if (gobo && k > 0) {
+        const offset = from.clone().sub(position).divideScalar(focus);
+        const uv = dir.divideScalar(angle).add(offset).multiplyScalar(goboScale);
+        k *= cookie(gobo, uv.dot(right), uv.dot(up));
+      }
       return intensity.clone().multiplyScalar(k / Math.max(0.1, d2));
     },
   };
@@ -166,7 +171,7 @@ function reflected(lights, planes, target) {
 export function illuminate(s) {
   const sources = s.gear
     .filter((l) => l.type === "light" && l.enabled)
-    .map((l) => source(l, s.camera))
+    .map((l) => source(l, s))
     .filter((l) => l.glow.lengthSq() > 0);
   const panels = surfaces(s),
     target = face(s),

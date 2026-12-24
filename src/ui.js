@@ -28,34 +28,45 @@ export function pressed(node, v) {
 let popup, trigger;
 export function dismiss(restore = false) {
   if (!popup) return;
-  trigger.setAttribute("aria-expanded", "false");
+  if (!popup.classList.contains("context-menu")) trigger.setAttribute("aria-expanded", "false");
   popup.remove();
   if (restore) trigger.focus({ preventScroll: true });
   popup = null;
   trigger = null;
 }
-export function pop(el, content, role = "dialog") {
+export function pop(el, content, role = "dialog", point) {
   if (trigger === el) return dismiss(true);
   dismiss();
   $("#tip").hidden = true;
   popup = content;
   trigger = el;
-  el.setAttribute("aria-expanded", "true");
+  if (!point) el.setAttribute("aria-expanded", "true");
   content.setAttribute("role", role);
-  content.setAttribute("aria-label", el.getAttribute("aria-label") || el.textContent);
+  content.setAttribute("aria-label", point?.title || el.getAttribute("aria-label") || el.textContent);
   content.classList.add("popup");
   document.body.append(content);
-  const b = el.getBoundingClientRect();
+  const b = point
+    ? { x: point.x, y: point.y, width: 0, top: point.y, bottom: point.y }
+    : el.getBoundingClientRect();
   const above = b.top,
     below = innerHeight - b.bottom;
   const up = below < content.offsetHeight + 12 && above > below;
   const width = Math.min(innerWidth - 16, Math.max(b.width, content.offsetWidth));
-  Object.assign(content.style, {
-    width: width + "px",
-    maxHeight: Math.max(above, below) - 16 + "px",
-    left: clamp(b.x, 8, innerWidth - width - 8) + "px",
-    [up ? "bottom" : "top"]: (up ? innerHeight - b.y + 6 : b.bottom + 6) + "px",
-  });
+  if (point) {
+    const h = Math.min(content.offsetHeight, innerHeight - 16);
+    Object.assign(content.style, {
+      width: width + "px",
+      maxHeight: innerHeight - 16 + "px",
+      left: clamp(b.x + width + 8 > innerWidth ? b.x - width : b.x, 8, innerWidth - width - 8) + "px",
+      top: clamp(b.y, 8, innerHeight - h - 8) + "px",
+    });
+  } else
+    Object.assign(content.style, {
+      width: width + "px",
+      maxHeight: Math.max(above, below) - 16 + "px",
+      left: clamp(b.x, 8, innerWidth - width - 8) + "px",
+      [up ? "bottom" : "top"]: (up ? innerHeight - b.y + 6 : b.bottom + 6) + "px",
+    });
   content.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       e.stopPropagation();
@@ -74,54 +85,75 @@ export function pop(el, content, role = "dialog") {
 document.addEventListener(
   "pointerdown",
   (e) => {
-    if (popup && !popup.contains(e.target) && !trigger.contains(e.target)) dismiss();
+    if (
+      popup &&
+      !popup.contains(e.target) &&
+      (popup.classList.contains("context-menu") || !trigger.contains(e.target))
+    )
+      dismiss();
   },
   true,
 );
 addEventListener("resize", () => dismiss());
+function openMenu(b, items, current, choose, point) {
+  if (trigger === b) return dismiss(true);
+  const options = typeof items === "function" ? items() : items;
+  const menu = node("div", point ? "menu context-menu" : "menu");
+  const itemNodes = options.map((entry) => {
+    if (!entry) {
+      const hr = node("div", "separator");
+      hr.setAttribute("role", "separator");
+      menu.append(hr);
+      return null;
+    }
+    const [value, title, glyph, disabled, extra] = entry;
+    const active = choose && String(value) === String(current());
+    const item = button(glyph, title, () => {
+      dismiss(true);
+      if (choose) choose(value);
+      else value();
+    });
+    if (extra) {
+      const hint = label(extra, "extra");
+      if (point) hint.setAttribute("aria-hidden", "true");
+      item.append(spacer(), hint);
+    }
+    item.setAttribute("role", choose ? "option" : "menuitem");
+    if (choose) {
+      item.setAttribute("aria-selected", !!active);
+      if (active) item.append(spacer(), icon("check", 15));
+    }
+    item.disabled = !!disabled;
+    item.tabIndex = -1;
+    menu.append(item);
+    return item;
+  });
+  pop(b, menu, choose ? "listbox" : "menu", point);
+  const available = itemNodes.filter((n) => n && !n.disabled);
+  const focus = available.find((n) => n.getAttribute("aria-selected") === "true") || available[0];
+  focus?.focus({ preventScroll: true });
+  focus?.scrollIntoView({ block: "nearest" });
+  menu.onkeydown = (e) => {
+    const i = available.indexOf(document.activeElement),
+      l = available.length;
+    const j = { ArrowDown: (i + 1) % l, ArrowUp: (i + l - 1) % l, Home: 0, End: l - 1 }[e.key];
+    if (j !== undefined) {
+      e.preventDefault();
+      available[j]?.focus();
+    } else if (e.key.length === 1 && e.key !== " ") {
+      const ordered = available.slice(i + 1).concat(available.slice(0, i + 1));
+      ordered.find((n) => n.textContent.toLowerCase().startsWith(e.key.toLowerCase()))?.focus();
+    }
+  };
+}
+export function contextMenu(anchor, point, items) {
+  dismiss();
+  openMenu(anchor, items, null, null, point);
+}
 export function dropdown(b, items, current, choose) {
   b.setAttribute("aria-haspopup", choose ? "listbox" : "menu");
   b.setAttribute("aria-expanded", "false");
-  b.onclick = () => {
-    if (trigger === b) return dismiss(true);
-    const options = typeof items === "function" ? items() : items;
-    const menu = node("div", "menu");
-    const itemNodes = options.map(([value, title, glyph, disabled, extra]) => {
-      const active = choose && String(value) === String(current());
-      const item = button(glyph, title, () => {
-        dismiss(true);
-        if (choose) choose(value);
-        else value();
-      });
-      if (extra) item.append(spacer(), label(extra, "extra"));
-      item.setAttribute("role", choose ? "option" : "menuitem");
-      if (choose) {
-        item.setAttribute("aria-selected", !!active);
-        if (active) item.append(spacer(), icon("check", 15));
-      }
-      item.disabled = !!disabled;
-      item.tabIndex = -1;
-      menu.append(item);
-      return item;
-    });
-    pop(b, menu, choose ? "listbox" : "menu");
-    const available = itemNodes.filter((n) => !n.disabled);
-    const focus = available.find((n) => n.getAttribute("aria-selected") === "true") || available[0];
-    focus?.focus({ preventScroll: true });
-    focus?.scrollIntoView({ block: "nearest" });
-    menu.onkeydown = (e) => {
-      const i = available.indexOf(document.activeElement),
-        l = available.length;
-      const j = { ArrowDown: (i + 1) % l, ArrowUp: (i + l - 1) % l, Home: 0, End: l - 1 }[e.key];
-      if (j !== undefined) {
-        e.preventDefault();
-        available[j]?.focus();
-      } else if (e.key.length === 1 && e.key !== " ") {
-        const ordered = available.slice(i + 1).concat(available.slice(0, i + 1));
-        ordered.find((n) => n.textContent.toLowerCase().startsWith(e.key.toLowerCase()))?.focus();
-      }
-    };
-  };
+  b.onclick = () => openMenu(b, items, current, choose);
   b.onkeydown = (e) => {
     if (["ArrowDown", "ArrowUp"].includes(e.key)) {
       e.preventDefault();

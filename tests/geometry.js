@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { PerspectiveCamera } from "three";
 import {
   setup,
+  focusDistance,
+  toggleFocus,
   manual,
   aimPoint,
   aimAt,
@@ -124,11 +126,13 @@ test("Older setups retain manual edits and get the new default height", () => {
   delete s.camera.aim;
   delete s.gear[0].aim;
   delete s.gear[0].beam;
+  delete s.gear[0].focus;
   Object.assign(s.camera, { frame: "", track: false, tilt: 15 });
   const restored = loadSetup(JSON.stringify(s));
   assert.equal(restored.model.height, 70 / 12);
   assert.equal(restored.camera.tilt, 15);
   assert.equal(restored.gear[0].aim, null);
+  assert.equal(restored.gear[0].focus, 0);
 });
 test("Light power scales with watts, dimmer and flash fractions", () => {
   const s = setup(),
@@ -172,6 +176,41 @@ test("Zooming a hard light or gobo changes its footprint, but leaves the aim int
     assert.ok(narrow.flux(center).length() > wide.flux(center).length());
     assert.equal(loadSetup(JSON.stringify(s)).gear[0].beam, 16);
   }
+});
+test("Snoot autofocus follows the subject, and a locked distance survives repositioning and import", () => {
+  const s = setup("window"),
+    l = s.gear[0];
+  const d = focusDistance(s, l);
+  assert.ok(Math.abs(d - face(s).distanceTo(at(l))) < 1e-8);
+  s.model.z += 2;
+  constrain(s);
+  assert.ok(Math.abs(focusDistance(s, l) - d) > 0.5);
+  toggleFocus(s, l);
+  const locked = l.focus;
+  l.z += 2;
+  constrain(s);
+  assert.equal(focusDistance(s, l), locked);
+  const imported = loadSetup(JSON.stringify(s));
+  assert.equal(imported.gear[0].focus, locked);
+  toggleFocus(s, l);
+  assert.equal(l.focus, 0);
+  assert.notEqual(focusDistance(s, l), locked);
+});
+test("Opposite edges of the aperture agree on the focused blinds but diverge away from the focus plane", () => {
+  const s = setup("window"),
+    l = s.gear[0];
+  const sample = (distance) => {
+    const lamp = illuminate(s).sources[0];
+    const point = at(l)
+      .addScaledVector(lamp.forward, distance)
+      .addScaledVector(lamp.up, 0.014 * distance);
+    return [-1, 1].map((sign) => lamp.flux(point, at(l).addScaledVector(lamp.up, sign / 12)).length() > 0);
+  };
+  const d = focusDistance(s, l);
+  assert.deepEqual(sample(d), [false, false]);
+  l.focus = 3.5;
+  assert.equal(sample(d).filter(Boolean).length, 1);
+  assert.deepEqual(sample(3.5), [false, false]);
 });
 test("Resting geometry, including tilted and rolled fixtures, clears the floor", () => {
   const s = setup(),
@@ -232,6 +271,7 @@ test("Invalid imports leave no partially valid setup", () => {
     (s) => (s.camera.lens = 0),
     (s) => (s.model.height = 50),
     (s) => (s.gear[0].beam = -6),
+    (s) => (s.gear[0].focus = -5),
     (s) => (s.camera.aim = { x: 1, y: 1, z: 1 }),
     (s) => Object.assign(s.gear[0], { track: false, aim: { x: 0, y: -2, z: 1 } }),
     (s) => s.gear.push(s.gear[0]),

@@ -23,6 +23,8 @@ import {
 import { Studio } from "./studio.js";
 import { Photo } from "./photo.js";
 import { Room } from "./room.js";
+import { StudioTools } from "./studio-tools.js";
+import { installMenus } from "./menus.js";
 import { Inspector } from "./inspector.js";
 import { icon } from "./icons.js";
 import {
@@ -87,6 +89,7 @@ const api = {
   unit: () => unit,
   camera: () => photo.camera,
   select,
+  setMode,
   remove,
   duplicate,
   edit,
@@ -95,6 +98,7 @@ const api = {
   end,
   orbit: () => {
     room.fixed = null;
+    api.tools?.hide();
     angleText.textContent = "Perspective";
   },
 };
@@ -115,6 +119,7 @@ function recalc() {
 function change() {
   constrain(state());
   inspector.refresh();
+  api.tools.refresh();
   updateReadouts();
   if (!request) request = requestAnimationFrame(recalc);
 }
@@ -158,6 +163,7 @@ function historyMove(undo) {
   redraw();
 }
 function load(s) {
+  api.tools.hide();
   edit(() => {
     doc.state = s;
     id = s.gear[0]?.id || "model";
@@ -165,10 +171,11 @@ function load(s) {
   if (view === "set") setView("both");
   angle("room");
 }
-function select(next) {
+function select(next, quick = true) {
   if (room.fixed === "light" || room.fixed === "focus") angle("room");
   if (!find(state(), next)) return;
   id = next;
+  if (quick) api.tools.show();
   updateBars();
   inspector.render();
   room.dirty();
@@ -204,6 +211,7 @@ function setMode(next) {
     inspector.render(true);
   }
   updateBars();
+  api.tools.refresh();
   room.dirty();
 }
 const angles = {
@@ -346,6 +354,7 @@ function shortcuts() {
     ["Remove", "Delete"],
     ["Move / Rotate", "G  /  R"],
     ["Aim", "D"],
+    ["Context menu", "Right click / ⇧ F10"],
     ["Camera focal length", "−  /  +"],
     ["Raise or lower", "Shift + drag"],
     ["Rotate", "Option + drag"],
@@ -653,6 +662,7 @@ document.addEventListener("keydown", (e) => {
     " ": () => maxCam.click(),
     escape: () => {
       if (room.drag) room.finish(true);
+      else if (api.tools.hide()) room.dirty();
       else if (view !== "both") setView("both");
     },
   };
@@ -693,7 +703,25 @@ try {
   studio.set(state());
   photo = new Photo($("#photo"), studio, progress);
   room = new Room($("#room"), studio, api);
+  api.tools = new StudioTools(api, room);
   inspector = new Inspector(api);
+  installMenus(api, room, inspector, {
+    angle,
+    grid,
+    reference,
+    compare,
+    exportFile,
+    load,
+    ruler,
+    magnet,
+    undo,
+    redo,
+    reset,
+    open,
+    shortcuts,
+    stripIcon,
+    busy: () => busy,
+  });
   setView("both");
   redraw();
   angle("room");

@@ -57,12 +57,15 @@ export class Room {
     this.orbit.minDistance = 1;
     this.orbit.maxDistance = 310;
     this.orbit.addEventListener("change", () => {
+      if (this.orbiting) this.api.orbit();
       this.camera.position.y = Math.max(0.08, this.camera.position.y);
       this.dirty();
     });
     this.orbit.addEventListener("start", () => {
-      this.fixed = null;
-      this.api.orbit();
+      this.orbiting = true;
+    });
+    this.orbit.addEventListener("end", () => {
+      this.orbiting = false;
     });
     root.addEventListener("pointerdown", (e) => this.down(e), true);
     root.addEventListener("pointermove", (e) => this.move(e), true);
@@ -215,11 +218,11 @@ export class Room {
     this.svg.replaceChildren();
     this.root.classList.toggle("aiming", this.api.mode() === "aim");
     if (this.fixed === "light" || !o || o.type === "paper" || (o.enabled === false && o.type !== "light"))
-      return;
+      return this.api.tools.layout(o);
     const aiming = this.api.mode() === "aim" && aimable(o);
     const v = pivot(o),
       p = this.project(v);
-    if (Math.abs(v.clone().project(this.camera).z) > 1) return;
+    if (Math.abs(v.clone().project(this.camera).z) > 1) return this.api.tools.layout(o);
     const k = this.px(v),
       r = clamp(Math.min(this.w, this.h) * 0.13, 43, 73);
     const guides = this.api.guides();
@@ -293,7 +296,7 @@ export class Room {
       if (this.drag?.zoom)
         this.label(q.clone().add(vec(0, -30)), o.type === "camera" ? o.lens + " mm" : beamAngle(o) + "°");
     }
-    if (aiming) return;
+    if (aiming) return this.api.tools.layout(o, p, end, r);
     if (this.api.mode() === "rotate") {
       for (const axis of ["y", "x", "z"]) {
         if (o.type === "model" && axis !== "y") continue;
@@ -315,6 +318,7 @@ export class Room {
       }
     } else this.axes(v, p, r, false, o.type === "model");
     shape(this.svg, "circle", { cx: p.x, cy: p.y, r: 6, class: "hub", "data-axis": "all" });
+    this.api.tools.layout(o, p, end, r);
   }
   axes(v, p, r, target, horizontal = false) {
     const k = this.px(v);
@@ -347,13 +351,14 @@ export class Room {
     );
     return this.ray.ray;
   }
-  pick(e) {
+  hit(e, floor = false) {
     this.rayAt(e);
-    const hit = this.ray.intersectObjects(
-      [...this.studio.parts.values()].filter((g) => g.visible),
-      true,
-    )[0];
-    return hit?.object.userData.owner;
+    const objects = [...this.studio.parts.values()].filter((g) => g.visible);
+    if (floor) objects.push(this.studio.floor);
+    return this.ray.intersectObjects(objects, true)[0];
+  }
+  pick(e) {
+    return this.hit(e)?.object.userData.owner;
   }
   down(e) {
     if (e.button !== 0 || this.drag) return;
@@ -372,11 +377,10 @@ export class Room {
     }
     if (!id || id === "paper") {
       if (id === "paper") this.paperClick = vec(e.clientX, e.clientY);
-      this.fixed = null;
       return;
     }
     e.stopImmediatePropagation();
-    if (id !== this.api.id()) this.api.select(id);
+    if (id !== this.api.id()) this.api.select(id, false);
     const o = find(this.api.state(), id);
     this.root.setPointerCapture(e.pointerId);
     const p = target ? aimPoint(this.api.state(), o) : pivot(o),
@@ -504,7 +508,13 @@ export class Room {
     }
     if (this.drag?.pointer !== e.pointerId) return;
     e.stopImmediatePropagation();
+    const tap = e.type === "pointerup" && !this.drag.moved;
+    const target = this.drag.target;
     this.finish(e.type === "pointercancel");
+    if (tap) {
+      if (target) this.api.setMode("aim");
+      this.api.tools.show();
+    }
   }
   finish(cancel = false) {
     this.surfaceClick = null;

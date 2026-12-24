@@ -20,6 +20,8 @@ The last setup autosaves in browser storage when available. Save a setup file be
 | Move along an axis | Drag an X, Y or Z handle |
 | Adjust height | Shift + drag |
 | Rotate | Option + drag, or R and a rotation ring |
+| Fine adjustment | Shift + drag a dial |
+| Context menu | Right-click, or Shift + F10 on a focused control |
 | Aim a light or camera | Drag its target, or press D for the target axes |
 | Change focal length | Drag a blue corner or press − or + with the camera selected |
 | Change beam angle | Drag an amber square on a hard light or gobo |
@@ -35,19 +37,29 @@ The last setup autosaves in browser storage when available. Save a setup file be
 | Camera grid | T |
 | Show all shortcuts | ? |
 
+Click equipment in the studio or the scene list to open its tool strip. Use the corner dial to turn the selection. The menu under the dial switches between pan, tilt and roll. Drag the outer ring to set an angle, or drag across the center for a relative change. Arrow keys adjust a focused dial. Escape cancels a drag.
+
+Right-click an object for its actions. Right-click the floor to add equipment at that point or aim the selection there. Right-drag pans the view. The scene list, presets, camera preview and top toolbar have their own menus. Use the three dots on the tool strip to open object actions on a touch screen.
+
 Choose **Transform** for numeric placement. X runs across the backdrop, Y is height, and Z runs from the paper toward the camera. The light pivots at the center of its emitting surface. **Stand offset** moves the support sideways for an overhead light.
 
 ### Aim and zoom
 
 Drag the blue camera target or the amber light target in the studio. The target moves across the viewing plane. Hold **Shift** to change only its height. Choose **Aim** to move the target along one axis or click a point on the model, a panel, the floor or the backdrop. The arrow keys move the target in Aim mode. Shift with the up or down arrow changes height.
 
-The target stays fixed in the studio when the camera or light moves. Use **Track model** or **Aim at face** to follow the model again. Setting pan or tilt manually releases the target. Roll preserves the direction.
+The XYZ readout beside the target shows its coordinates in the studio. Click the readout to edit the **Target** fields in **Transform**. The target stays fixed when the camera or light moves. Use **Track model** or **Aim at face** to follow the model again. Setting pan or tilt manually releases the target. Roll preserves the direction.
 
 Drag a blue frame corner inward for a longer lens or outward for a wider shot. On a standard reflector or gobo, drag an amber square to change the beam angle from 10° to 100°. The dashed outline shows the beam at the target distance. Use **Size** for a softbox.
 
 The model defaults to 5′10″. **Standing height** in the Model panel applies to every pose. The camera footer shows the straight-line distance to the model’s face. The camera panel lists camera height separately.
 
 The default frame is 36 × 24 mm. Equivalent lenses match the diagonal angle of view. The framing differs slightly between 3:2 and 4:3 sensors. Full-body framing uses the model silhouette, including seated poses.
+
+### Optical snoot
+
+Choose **Window blinds** or add an **Optical snoot**. The slit, blinds and circle gobos share a focus ring. **Autofocus** places the sharpest part of the projection at the depth of the model’s face. Turn the focus ring or enter a distance to switch to manual focus. Turn **Autofocus** back on to follow the model.
+
+For a quick comparison, capture a reference with **B** in **Window blinds**, then set focus to 3 ft (0.91 m). The projected stripes soften. The camera keeps the portrait sharp. **Beam angle** changes the size of the projection. The amount of blur depends on the distance to the surface and the aperture of the simulated projector.
 
 ## Reading the preview
 

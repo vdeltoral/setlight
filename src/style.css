@@ -309,7 +309,16 @@ body[data-view="monitor"] #set {
 body:not([data-view="both"]) #scene {
   grid-template-columns: 1fr;
 }
+#stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  container: stage / size;
+}
 #room {
+  width: 100%;
+  height: 100%;
   position: relative;
   overflow: hidden;
   cursor: grab;
@@ -353,6 +362,175 @@ body:not([data-view="both"]) #scene {
 #room svg .floorline {
   stroke: #fffc;
   stroke-dasharray: 5 5;
+}
+#room svg .target-leader {
+  stroke: #d9dce2;
+  stroke-width: 1;
+  stroke-opacity: 0.62;
+}
+#stage .quick,
+#stage .target-coordinates,
+#stage .rotation {
+  position: absolute;
+  box-shadow: 0 3px 14px #0005;
+}
+.quick {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--panel);
+  border-radius: 9px;
+  animation: enter 0.12s ease-out;
+}
+.quick button {
+  font-size: 12px;
+  gap: 5px;
+  padding-inline: 8px;
+}
+.quick .group button:has(+ [hidden]) {
+  border-radius: 0 6px 6px 0;
+}
+.target-coordinates {
+  display: flex;
+  gap: 9px;
+  font-size: 11.5px;
+  min-height: 26px;
+  background: var(--bar);
+  padding: 0 8px;
+  white-space: nowrap;
+}
+.target-coordinates > span {
+  display: flex;
+  gap: 4px;
+}
+.target-coordinates span span:first-child {
+  font-weight: 680;
+}
+.target-coordinates > .muted {
+  font-size: 11px;
+  margin-left: -4px;
+}
+.rotation {
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  border-radius: 9px;
+  padding: 4px 5px 6px;
+  background: #1d1e21ed;
+}
+.rotation.left {
+  left: 12px;
+  right: auto;
+}
+.rotation button {
+  min-height: 25px;
+  width: 100%;
+  font-size: 11.5px;
+  padding-inline: 6px;
+  justify-content: space-between;
+}
+.dial {
+  position: relative;
+  width: 82px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  cursor: grab;
+  touch-action: none;
+  border-radius: 50%;
+  font-weight: 600;
+  font-size: 12px;
+}
+.dial svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  pointer-events: none;
+}
+.dial .dial-value {
+  pointer-events: none;
+}
+.dial-track {
+  fill: none;
+  stroke: var(--raised);
+  stroke-width: 13;
+}
+.dial-ticks {
+  stroke: var(--muted);
+  stroke-width: 1.35;
+}
+.dial-index {
+  stroke: var(--key);
+  stroke-width: 2.2;
+  fill: var(--key);
+}
+.bounded .extra-tick {
+  display: none;
+}
+.bounded .dial-track {
+  stroke-dasharray: 165 55;
+  transform: rotate(135deg);
+}
+.dial.turning {
+  cursor: grabbing;
+}
+.dial:hover .dial-track,
+.dial.turning .dial-track {
+  stroke: var(--hover);
+}
+.snoot {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.snoot .dial {
+  background: var(--well);
+  font-size: 11px;
+}
+.focus-fields {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+}
+.focus-fields .number {
+  min-width: 72px;
+}
+@container stage (max-width:540px) or (max-height:330px) {
+  .quick button span {
+    display: none;
+  }
+  .quick button {
+    width: 31px;
+    padding: 0;
+  }
+  .rotation .dial {
+    width: 66px;
+    font-size: 10.5px;
+  }
+  .rotation {
+    right: 8px;
+    bottom: 8px;
+    gap: 0;
+  }
+  .target-coordinates {
+    font-size: 11px;
+    gap: 6px;
+    padding-inline: 6px;
+  }
+}
+@container stage (max-height:225px) {
+  .rotation .dial {
+    width: 57px;
+    font-size: 10px;
+  }
+  .rotation button {
+    min-height: 22px;
+  }
 }
 #room svg .origin {
   fill: var(--key);
@@ -968,6 +1146,17 @@ dialog {
 .menu .extra {
   color: var(--muted);
   font-size: 12px;
+}
+.context-menu {
+  min-width: min(204px, calc(100vw - 16px));
+}
+.menu .separator {
+  height: 1px;
+  background: var(--stroke);
+  margin: 3px 5px;
+}
+.context-menu button:focus-visible {
+  outline-offset: -2px;
 }
 .colorpop {
   padding: 14px;
