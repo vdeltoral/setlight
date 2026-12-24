@@ -1,0 +1,61 @@
+# Setlight
+
+Open `index.html` in a browser with WebGL 2 and hardware acceleration. The page includes the 3D model, previews and renderer. It works offline. Chrome on macOS is the tested browser.
+
+## First setup
+
+1. Choose **Soft portrait**. Press **B** to capture the camera image.
+2. Drag the key light closer to the model. Use **Shift** to raise or lower it. The camera keeps the exposure fixed.
+3. Move the divider across the photo to compare shadows. Press **C** to hide or show the divider. Press **B** again to clear the reference.
+4. Select **Camera** in the scene list. Set the sensor and focal length, then choose a crop. The camera moves to frame the model. Changing only the focal length keeps the camera in place.
+5. Use **Save** for an editable setup. **Export** produces a camera image or a setup sheet with a floor plan, distances and equipment settings.
+
+The last setup autosaves in browser storage when available. Save a setup file before switching browsers, moving the app or clearing browser data. Undo history lasts for the session. Reset restores the selected preset and can be undone.
+
+## Studio controls
+
+| Action | Mac shortcut |
+| --- | --- |
+| Move across the floor | Drag an object |
+| Move along an axis | Drag an X, Y or Z handle |
+| Adjust height | Shift + drag |
+| Rotate | Option + drag, or R and a rotation ring |
+| Return to move | G |
+| Snap to 3 inches or 5 degrees | Command + drag |
+| Orbit, pan, zoom | Drag empty space, right-drag, scroll |
+| Frame the selected object | F |
+| Switch perspective, top, side | 1, 2, 3 |
+| Add, duplicate, remove | A, Shift + D, Delete |
+| Undo | Control + Command + Z or Command + Z |
+| Redo | Command + Shift + Z |
+| Camera grid | T |
+| Show all shortcuts | ? |
+
+Choose **Transform** for numeric placement. X runs across the backdrop, Y is height, and Z runs from the paper toward the camera. The light position is the center of the emitting surface. **Stand offset** moves the support sideways for an overhead light. Manual pan or tilt releases automatic aiming.
+
+The default frame is 36 × 24 mm. Equivalent lenses match the diagonal angle of view. The framing differs slightly between 3:2 and 4:3 sensors. Full-body framing uses the model silhouette, including seated poses.
+
+## Reading the preview
+
+The studio view uses work lights. Judge exposure in the camera view. The renderer averages 128 samples for soft shadows, catchlights and reflected light. It samples both wings of a V-flat, the reflector, the floor and the paper. It supports up to 12 lights and 24 total pieces of gear.
+
+Continuous sources use input watts and a dimmer percentage. Flash uses watt-seconds at full power and a fractional setting. Shutter time affects continuous light. ISO, aperture and EV compensation affect both types. The histogram samples the displayed image. Direct light readings show relative stops at the face, with the strongest source at 0 EV. Each reading uses a virtual receptor aimed at that light and excludes bounce.
+
+Fixture efficiency, temperature, gels and reflections are approximations. Confirm exposure with a meter or a test shot. The renderer uses a pinhole camera. Aperture changes exposure without simulating depth of field. Flash sync, lens distortion, exact manufacturer output and collisions between pieces of gear are outside the model.
+
+## Development
+
+Use Node 24 through fnm and pnpm 12. The committed HTML is the browser build. Edit the source and rebuild it before committing.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm test
+pnpm test:browser
+```
+
+`pnpm dev` watches the source and serves only the built page on the loopback interface at port 5190. Refresh after an edit. The browser suite uses a temporary Chrome profile and checks both disk and HTTP loading. Run `pnpm thumbnails` after changing a preset or the renderer, then rebuild. The previews come from the same renderer as the camera view.
+
+## Assets
+
+The figure uses the MakeHuman base mesh (CC0), posed and converted by the included figure tool. The compiled mesh is included, so the app builds without MakeHuman. The bundled Three.js code includes its MIT license.

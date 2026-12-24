@@ -1,0 +1,428 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-24T19:38:53Z",
+  "title": "Design System: Setlight",
+  "extensions": {
+    "colorMeta": {
+      "key": {
+        "role": "primary",
+        "displayName": "Amber",
+        "canonical": "#f2c14e",
+        "tonalRamp": [
+          "oklch(15% 0.0395 85.4)",
+          "oklch(26% 0.0761 85.4)",
+          "oklch(38% 0.1086 85.4)",
+          "oklch(49% 0.1297 85.4)",
+          "oklch(61% 0.1410 85.4)",
+          "oklch(72% 0.1339 85.4)",
+          "oklch(84% 0.0931 85.4)",
+          "oklch(95% 0.0310 85.4)"
+        ]
+      },
+      "active": {
+        "role": "primary",
+        "displayName": "Active brown",
+        "canonical": "#483c24",
+        "tonalRamp": [
+          "oklch(15% 0.0115 83.9)",
+          "oklch(26% 0.0222 83.9)",
+          "oklch(38% 0.0316 83.9)",
+          "oklch(49% 0.0378 83.9)",
+          "oklch(61% 0.0411 83.9)",
+          "oklch(72% 0.0390 83.9)",
+          "oklch(84% 0.0271 83.9)",
+          "oklch(95% 0.0090 83.9)"
+        ]
+      },
+      "x": {
+        "role": "secondary",
+        "displayName": "X coral",
+        "canonical": "#f77971",
+        "tonalRamp": [
+          "oklch(15% 0.0437 25.4)",
+          "oklch(26% 0.0842 25.4)",
+          "oklch(38% 0.1201 25.4)",
+          "oklch(49% 0.1435 25.4)",
+          "oklch(61% 0.1559 25.4)",
+          "oklch(72% 0.1482 25.4)",
+          "oklch(84% 0.1029 25.4)",
+          "oklch(95% 0.0343 25.4)"
+        ]
+      },
+      "y": {
+        "role": "secondary",
+        "displayName": "Y green",
+        "canonical": "#78dc9c",
+        "tonalRamp": [
+          "oklch(15% 0.0369 154.2)",
+          "oklch(26% 0.0711 154.2)",
+          "oklch(38% 0.1013 154.2)",
+          "oklch(49% 0.1211 154.2)",
+          "oklch(61% 0.1316 154.2)",
+          "oklch(72% 0.1250 154.2)",
+          "oklch(84% 0.0869 154.2)",
+          "oklch(95% 0.0290 154.2)"
+        ]
+      },
+      "z": {
+        "role": "secondary",
+        "displayName": "Z blue",
+        "canonical": "#72baff",
+        "tonalRamp": [
+          "oklch(15% 0.0345 248.7)",
+          "oklch(26% 0.0665 248.7)",
+          "oklch(38% 0.0949 248.7)",
+          "oklch(49% 0.1134 248.7)",
+          "oklch(61% 0.1232 248.7)",
+          "oklch(72% 0.1171 248.7)",
+          "oklch(84% 0.0813 248.7)",
+          "oklch(95% 0.0271 248.7)"
+        ]
+      },
+      "bg": {
+        "role": "neutral",
+        "displayName": "Workspace",
+        "canonical": "#161719",
+        "tonalRamp": [
+          "oklch(15% 0.0012 264.5)",
+          "oklch(26% 0.0023 264.5)",
+          "oklch(38% 0.0033 264.5)",
+          "oklch(49% 0.0039 264.5)",
+          "oklch(61% 0.0043 264.5)",
+          "oklch(72% 0.0040 264.5)",
+          "oklch(84% 0.0028 264.5)",
+          "oklch(95% 0.0009 264.5)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Graphite",
+        "canonical": "#222326",
+        "tonalRamp": [
+          "oklch(15% 0.0016 271.2)",
+          "oklch(26% 0.0031 271.2)",
+          "oklch(38% 0.0045 271.2)",
+          "oklch(49% 0.0053 271.2)",
+          "oklch(61% 0.0058 271.2)",
+          "oklch(72% 0.0055 271.2)",
+          "oklch(84% 0.0038 271.2)",
+          "oklch(95% 0.0013 271.2)"
+        ]
+      },
+      "bar": {
+        "role": "neutral",
+        "displayName": "Toolbar",
+        "canonical": "#1d1e21",
+        "tonalRamp": [
+          "oklch(15% 0.0017 271.2)",
+          "oklch(26% 0.0032 271.2)",
+          "oklch(38% 0.0046 271.2)",
+          "oklch(49% 0.0055 271.2)",
+          "oklch(61% 0.0059 271.2)",
+          "oklch(72% 0.0056 271.2)",
+          "oklch(84% 0.0039 271.2)",
+          "oklch(95% 0.0013 271.2)"
+        ]
+      },
+      "well": {
+        "role": "neutral",
+        "displayName": "Field",
+        "canonical": "#191a1d",
+        "tonalRamp": [
+          "oklch(15% 0.0017 271.1)",
+          "oklch(26% 0.0033 271.1)",
+          "oklch(38% 0.0047 271.1)",
+          "oklch(49% 0.0056 271.1)",
+          "oklch(61% 0.0060 271.1)",
+          "oklch(72% 0.0057 271.1)",
+          "oklch(84% 0.0040 271.1)",
+          "oklch(95% 0.0013 271.1)"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Button",
+        "canonical": "#303135",
+        "tonalRamp": [
+          "oklch(15% 0.0020 274.7)",
+          "oklch(26% 0.0039 274.7)",
+          "oklch(38% 0.0056 274.7)",
+          "oklch(49% 0.0067 274.7)",
+          "oklch(61% 0.0072 274.7)",
+          "oklch(72% 0.0069 274.7)",
+          "oklch(84% 0.0048 274.7)",
+          "oklch(95% 0.0016 274.7)"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover gray",
+        "canonical": "#3a3c42",
+        "tonalRamp": [
+          "oklch(15% 0.0030 271.1)",
+          "oklch(26% 0.0058 271.1)",
+          "oklch(38% 0.0082 271.1)",
+          "oklch(49% 0.0098 271.1)",
+          "oklch(61% 0.0107 271.1)",
+          "oklch(72% 0.0102 271.1)",
+          "oklch(84% 0.0071 271.1)",
+          "oklch(95% 0.0024 271.1)"
+        ]
+      },
+      "stroke": {
+        "role": "neutral",
+        "displayName": "Control border",
+        "canonical": "#414248",
+        "tonalRamp": [
+          "oklch(15% 0.0029 278.4)",
+          "oklch(26% 0.0055 278.4)",
+          "oklch(38% 0.0079 278.4)",
+          "oklch(49% 0.0094 278.4)",
+          "oklch(61% 0.0102 278.4)",
+          "oklch(72% 0.0097 278.4)",
+          "oklch(84% 0.0067 278.4)",
+          "oklch(95% 0.0022 278.4)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Divider",
+        "canonical": "#37383d",
+        "tonalRamp": [
+          "oklch(15% 0.0025 276.9)",
+          "oklch(26% 0.0047 276.9)",
+          "oklch(38% 0.0068 276.9)",
+          "oklch(49% 0.0081 276.9)",
+          "oklch(61% 0.0088 276.9)",
+          "oklch(72% 0.0084 276.9)",
+          "oklch(84% 0.0058 276.9)",
+          "oklch(95% 0.0019 276.9)"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Off-white",
+        "canonical": "#eeeef0",
+        "tonalRamp": [
+          "oklch(15% 0.0007 286.3)",
+          "oklch(26% 0.0014 286.3)",
+          "oklch(38% 0.0021 286.3)",
+          "oklch(49% 0.0025 286.3)",
+          "oklch(61% 0.0027 286.3)",
+          "oklch(72% 0.0025 286.3)",
+          "oklch(84% 0.0018 286.3)",
+          "oklch(95% 0.0006 286.3)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted gray",
+        "canonical": "#acafb7",
+        "tonalRamp": [
+          "oklch(15% 0.0033 269.5)",
+          "oklch(26% 0.0064 269.5)",
+          "oklch(38% 0.0092 269.5)",
+          "oklch(49% 0.0109 269.5)",
+          "oklch(61% 0.0119 269.5)",
+          "oklch(72% 0.0113 269.5)",
+          "oklch(84% 0.0078 269.5)",
+          "oklch(95% 0.0026 269.5)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "Selected object name"
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Section headings"
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default interface text"
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Toolbar and menu actions"
+      },
+      "value": {
+        "displayName": "Value",
+        "purpose": "Editable numbers and readouts"
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Segment options"
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Preset names"
+      }
+    },
+    "shadows": [
+      {
+        "name": "popup",
+        "value": "0 10px 38px #0009",
+        "purpose": "Menus and dialogs."
+      },
+      {
+        "name": "tooltip",
+        "value": "0 3px 10px #0007",
+        "purpose": "Tooltips."
+      },
+      {
+        "name": "thumb",
+        "value": "0 1px 3px #0008",
+        "purpose": "Slider thumbs."
+      },
+      {
+        "name": "comparison",
+        "value": "0 1px 5px #0008",
+        "purpose": "Comparison divider in WebKit."
+      }
+    ],
+    "motion": [
+      {
+        "name": "button",
+        "value": "0.14s ease",
+        "purpose": "Button fill, border and text."
+      },
+      {
+        "name": "menu",
+        "value": "0.13s ease-out",
+        "purpose": "Fade in and rise 3px."
+      },
+      {
+        "name": "progress",
+        "value": "0.18s ease",
+        "purpose": "Fade out the completed render bar."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "max-width-tight",
+        "value": "1200px"
+      },
+      {
+        "name": "max-width-single-view",
+        "value": "970px"
+      },
+      {
+        "name": "max-width-stacked",
+        "value": "720px"
+      },
+      {
+        "name": "min-width-landscape-sidebar",
+        "value": "550px"
+      },
+      {
+        "name": "max-width-narrow",
+        "value": "410px"
+      },
+      {
+        "name": "max-height-compact",
+        "value": "810px"
+      },
+      {
+        "name": "max-height-landscape",
+        "value": "560px"
+      },
+      {
+        "name": "max-container-camera-distance",
+        "value": "363px"
+      },
+      {
+        "name": "max-container-studio-readout",
+        "value": "388px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Toolbar action",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Use a bordered button for setup actions.",
+      "html": "<div class=\"ds-action\"><button type=\"button\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" class=\"ds-icon\"><path d=\"M4 3h13l4 4v14H3V3zM8 3v6h8V3M7 21v-8h10v8\"/></svg><span>Save</span></button></div>",
+      "css": ":where(.ds-action) {font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text, #eeeef0); caret-color: var(--key, #f2c14e);} :where(.ds-action) button {font: inherit; color: inherit; min-width: 0;} :where(.ds-action) button {display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 500; font-size: 12.5px; min-width: 30px; min-height: 30px; padding: 0 10px; border: 1px solid var(--stroke, #414248); border-radius: 6px; background: var(--raised, #303135); color: #e1e2e6; cursor: pointer; transition: background-color 0.14s, border-color 0.14s, color 0.14s; touch-action: manipulation;} :where(.ds-action) button:hover:not(:disabled) {background: var(--hover, #3a3c42); border-color: #62646b; color: #fff;} :where(.ds-action) button:active:not(:disabled) {background: #27282c;} :where(.ds-action) button:disabled {color: #81848b; cursor: default; background: #292a2e; border-color: #34353b;} :where(.ds-action) button[aria-pressed=\"true\"], :where(.ds-action) button[aria-expanded=\"true\"] {color: var(--key, #f2c14e); background: var(--active, #483c24); border-color: #7e6634;} :where(.ds-action) button:focus-visible {outline: 2px solid var(--key, #f2c14e); outline-offset: 1px;} :where(.ds-action) .ds-icon {fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linejoin: round; stroke-linecap: round; flex: none; pointer-events: none;} :where(.ds-action) button {height: 32px; min-width: 33px;} @media (prefers-reduced-motion: reduce) {:where(.ds-action) button {transition:none}}"
+    },
+    {
+      "name": "Add equipment",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Place Add in the Scene header.",
+      "html": "<div class=\"ds-add\"><button type=\"button\" class=\"ds-primary\" aria-haspopup=\"menu\" aria-expanded=\"false\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" class=\"ds-icon\"><path d=\"M5 12h14m-7-7v14\"/></svg><span>Add</span><svg aria-hidden=\"true\" width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" class=\"ds-icon\"><path d=\"m6 9 6 6 6-6\"/></svg></button></div>",
+      "css": ":where(.ds-add) {font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text, #eeeef0); caret-color: var(--key, #f2c14e);} :where(.ds-add) button {font: inherit; color: inherit; min-width: 0;} :where(.ds-add) button {display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 500; font-size: 12.5px; min-width: 30px; min-height: 30px; padding: 0 10px; border: 1px solid var(--stroke, #414248); border-radius: 6px; background: var(--raised, #303135); color: #e1e2e6; cursor: pointer; transition: background-color 0.14s, border-color 0.14s, color 0.14s; touch-action: manipulation;} :where(.ds-add) button:hover:not(:disabled) {background: var(--hover, #3a3c42); border-color: #62646b; color: #fff;} :where(.ds-add) button:active:not(:disabled) {background: #27282c;} :where(.ds-add) button:disabled {color: #81848b; cursor: default; background: #292a2e; border-color: #34353b;} :where(.ds-add) button[aria-pressed=\"true\"], :where(.ds-add) button[aria-expanded=\"true\"] {color: var(--key, #f2c14e); background: var(--active, #483c24); border-color: #7e6634;} :where(.ds-add) button:focus-visible {outline: 2px solid var(--key, #f2c14e); outline-offset: 1px;} :where(.ds-add) button.ds-primary {background: var(--key, #f2c14e); color: #211903; border-color: #f6c860; font-weight: 620;} :where(.ds-add) button.ds-primary:hover:not(:disabled) {color: #15130d; background: #ffcf64; border-color: #ffdb8c;} :where(.ds-add) button.ds-primary:active:not(:disabled) {background: #e7ac30;} :where(.ds-add) .ds-icon {fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linejoin: round; stroke-linecap: round; flex: none; pointer-events: none;} @media (prefers-reduced-motion: reduce) {:where(.ds-add) button {transition:none}}"
+    },
+    {
+      "name": "Inspector sections",
+      "kind": "nav",
+      "refersTo": "segment",
+      "description": "Switch between the selected object's settings and position.",
+      "html": "<div class=\"ds-tabs\"><div class=\"ds-segment\" role=\"group\" aria-label=\"Inspector\"><button type=\"button\" aria-pressed=\"true\">Light</button><button type=\"button\" aria-pressed=\"false\">Transform</button></div></div>",
+      "css": ":where(.ds-tabs) {font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text, #eeeef0); caret-color: var(--key, #f2c14e);} :where(.ds-tabs) button {font: inherit; color: inherit; min-width: 0;} :where(.ds-tabs) button {display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 500; font-size: 12.5px; min-width: 30px; min-height: 30px; padding: 0 10px; border: 1px solid var(--stroke, #414248); border-radius: 6px; background: var(--raised, #303135); color: #e1e2e6; cursor: pointer; transition: background-color 0.14s, border-color 0.14s, color 0.14s; touch-action: manipulation;} :where(.ds-tabs) button:hover:not(:disabled) {background: var(--hover, #3a3c42); border-color: #62646b; color: #fff;} :where(.ds-tabs) button:active:not(:disabled) {background: #27282c;} :where(.ds-tabs) button:disabled {color: #81848b; cursor: default; background: #292a2e; border-color: #34353b;} :where(.ds-tabs) button[aria-pressed=\"true\"], :where(.ds-tabs) button[aria-expanded=\"true\"] {color: var(--key, #f2c14e); background: var(--active, #483c24); border-color: #7e6634;} :where(.ds-tabs) button:focus-visible {outline: 2px solid var(--key, #f2c14e); outline-offset: 1px;} :where(.ds-tabs) .ds-segment {width: 100%; display: flex; align-items: stretch; gap: 3px; background: var(--well, #191a1d); border-radius: 7px; padding: 3px;} :where(.ds-tabs) .ds-segment button {flex: 1; background: var(--bar, #1d1e21); border-color: #292a2f; color: var(--muted, #acafb7); border-radius: 5px; white-space: nowrap; font-size: 12px; min-height: 27px; padding: 0 4px;} :where(.ds-tabs) .ds-segment button[aria-pressed=\"true\"] {background: var(--hover, #3a3c42); color: var(--text, #eeeef0); border-color: #515258;} @media (prefers-reduced-motion: reduce) {:where(.ds-tabs) button {transition:none}}"
+    },
+    {
+      "name": "Selected light",
+      "kind": "custom",
+      "refersTo": "scene-object-selected",
+      "description": "Keep selection and power on separate buttons.",
+      "html": "<div class=\"ds-equipment\"><div class=\"ds-list\"><div class=\"ds-group\"><button type=\"button\" class=\"ds-object\" aria-pressed=\"true\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" class=\"ds-icon\"><path d=\"M8 3h8l5 5v8l-5 5H8l-5-5V8zM8 3l8 18M3 8l18 8m0-8L3 16M16 3 8 21\"/></svg><span>Key light</span><span class=\"ds-spacer\"></span><span class=\"ds-meta\">85%</span></button><button type=\"button\" class=\"ds-power\" aria-label=\"Turn off Key light\" aria-pressed=\"true\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" class=\"ds-icon\"><path d=\"M12 2v9M6.5 5.5a9 9 0 1 0 11 0\"/></svg></button></div></div></div>",
+      "css": ":where(.ds-equipment) {font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text, #eeeef0); caret-color: var(--key, #f2c14e);} :where(.ds-equipment) button {font: inherit; color: inherit; min-width: 0;} :where(.ds-equipment) button {display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 500; font-size: 12.5px; min-width: 30px; min-height: 30px; padding: 0 10px; border: 1px solid var(--stroke, #414248); border-radius: 6px; background: var(--raised, #303135); color: #e1e2e6; cursor: pointer; transition: background-color 0.14s, border-color 0.14s, color 0.14s; touch-action: manipulation;} :where(.ds-equipment) button:hover:not(:disabled) {background: var(--hover, #3a3c42); border-color: #62646b; color: #fff;} :where(.ds-equipment) button:active:not(:disabled) {background: #27282c;} :where(.ds-equipment) button:disabled {color: #81848b; cursor: default; background: #292a2e; border-color: #34353b;} :where(.ds-equipment) button[aria-pressed=\"true\"], :where(.ds-equipment) button[aria-expanded=\"true\"] {color: var(--key, #f2c14e); background: var(--active, #483c24); border-color: #7e6634;} :where(.ds-equipment) button:focus-visible {outline: 2px solid var(--key, #f2c14e); outline-offset: 1px;} :where(.ds-equipment) button > .ds-icon:only-child {margin: auto;} :where(.ds-equipment) button:has(> .ds-icon:only-child) {width: 30px; padding: 0;} :where(.ds-equipment) .ds-icon {fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linejoin: round; stroke-linecap: round; flex: none; pointer-events: none;} :where(.ds-equipment) .ds-group {display: flex; gap: var(--gap, 8px); align-items: center;} :where(.ds-equipment) .ds-spacer {flex: 1 1 auto;} :where(.ds-equipment) .ds-list .ds-group {gap: 5px;} :where(.ds-equipment) .ds-list .ds-object {flex: 1; height: 33px; justify-content: flex-start; gap: 10px; padding: 0 10px; overflow: hidden; background: #2b2c30; border-color: #37383d;} :where(.ds-equipment) .ds-list .ds-object svg {color: #c0c4cc;} :where(.ds-equipment) .ds-list .ds-object:hover {background: var(--hover, #3a3c42);} :where(.ds-equipment) .ds-list .ds-object[aria-pressed=\"true\"] {border-color: #8a6d2f; background: #473c28; color: #ffda80;} :where(.ds-equipment) .ds-list .ds-object[aria-pressed=\"true\"] .ds-icon, :where(.ds-equipment) .ds-list .ds-object[aria-pressed=\"true\"] .ds-meta {color: inherit;} :where(.ds-equipment) .ds-list .ds-object span:nth-child(2) {overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left;} :where(.ds-equipment) .ds-list .ds-meta {color: var(--muted, #acafb7); font-size: 12px; white-space: nowrap;} :where(.ds-equipment) .ds-list .ds-power {width: 33px; height: 33px; flex: none;} :where(.ds-equipment) .ds-list .ds-power[aria-pressed=\"true\"] {color: var(--key, #f2c14e); background: var(--raised, #303135); border-color: var(--stroke, #414248);} :where(.ds-equipment) .ds-list .ds-off button {color: #a9abb3;} :where(.ds-equipment) .ds-list .ds-off .ds-object {text-decoration: line-through;} @media (prefers-reduced-motion: reduce) {:where(.ds-equipment) button {transition:none}}"
+    },
+    {
+      "name": "Color temperature",
+      "kind": "input",
+      "refersTo": "number",
+      "description": "Pair a Kelvin field with a warm-to-cool slider.",
+      "html": "<div class=\"ds-temperature\"><div class=\"ds-slide\"><div class=\"ds-row\"><span>Temperature</span><div class=\"ds-number\"><input type=\"text\" role=\"spinbutton\" aria-label=\"Temperature\" inputmode=\"decimal\" aria-valuemin=\"2000\" aria-valuemax=\"10000\" aria-valuenow=\"5200\" value=\"5200\"><span>K</span></div></div><input aria-label=\"Temperature\" type=\"range\" min=\"2000\" max=\"10000\" step=\"50\" value=\"5200\" class=\"ds-temp\"></div></div>",
+      "css": ":where(.ds-temperature) {font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text, #eeeef0); caret-color: var(--key, #f2c14e);} :where(.ds-temperature) input {font: inherit; color: inherit; min-width: 0;} :where(.ds-temperature) input {accent-color: var(--key, #f2c14e); appearance: none; background: var(--well, #191a1d); border: 1px solid var(--stroke, #414248); border-radius: 5px;} :where(.ds-temperature) :focus-visible, :where(.ds-temperature) .ds-number:focus-within {outline: 2px solid var(--key, #f2c14e); outline-offset: 1px;} :where(.ds-temperature) .ds-row, :where(.ds-temperature) .ds-number {display: flex; gap: var(--gap, 8px); align-items: center;} :where(.ds-temperature) .ds-row {justify-content: space-between; color: #d1d3d9; font-size: 12.5px;} :where(.ds-temperature) .ds-number {gap: 4px; min-height: 26px; padding: 0 7px; background: var(--well, #191a1d); border: 1px solid var(--stroke, #414248); border-radius: 5px; min-width: 80px; justify-content: end; cursor: text; color: var(--muted, #acafb7); font-size: 12px;} :where(.ds-temperature) .ds-number input {color: #f1f2f5; width: 49px; text-align: right; outline: none; border: none; border-radius: 0; padding: 0; font-size: 12.5px; font-weight: 510; user-select: all;} :where(.ds-temperature) .ds-number:hover {border-color: #666972;} :where(.ds-temperature) .ds-slide {display: grid; gap: 2px;} :where(.ds-temperature) input[type=\"range\"] {touch-action: none; cursor: pointer; width: 100%; height: 18px; background: transparent; border: 0; --rail: linear-gradient(to right, var(--key, #f2c14e) var(--fill), #51545a var(--fill));} :where(.ds-temperature) input[type=\"range\"].ds-temp {--rail: linear-gradient(to right, #ff923c, #ffcf97 23%, #f6f2e7 46%, #add6ff 74%, #6ba8ff);} :where(.ds-temperature) input[type=\"range\"]::-webkit-slider-runnable-track {height: 4px; background: var(--rail); border-radius: 8px;} :where(.ds-temperature) input[type=\"range\"]::-moz-range-track {height: 4px; background: var(--rail); border-radius: 8px;} :where(.ds-temperature) input[type=\"range\"]::-webkit-slider-thumb {appearance: none; background: #f4f4f5; width: 13px; height: 13px; margin-top: -4.5px; border: none; border-radius: 50%; box-shadow: 0 1px 3px #0008;} :where(.ds-temperature) input[type=\"range\"]::-moz-range-thumb {background: #f4f4f5; width: 13px; height: 13px; border: none; border-radius: 50%; box-shadow: 0 1px 3px #0008;}"
+    },
+    {
+      "name": "Tracking",
+      "kind": "button",
+      "refersTo": "button-pressed",
+      "description": "Show a check mark when tracking is on.",
+      "html": "<div class=\"ds-tracking\"><button type=\"button\" class=\"ds-toggle\" aria-pressed=\"true\"><svg aria-hidden=\"true\" width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" class=\"ds-icon\"><path d=\"M4 12l5 5L20 6\"/></svg><span>Aim at face</span></button></div>",
+      "css": ":where(.ds-tracking) {font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text, #eeeef0); caret-color: var(--key, #f2c14e);} :where(.ds-tracking) button {font: inherit; color: inherit; min-width: 0;} :where(.ds-tracking) button {display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 500; font-size: 12.5px; min-width: 30px; min-height: 30px; padding: 0 10px; border: 1px solid var(--stroke, #414248); border-radius: 6px; background: var(--raised, #303135); color: #e1e2e6; cursor: pointer; transition: background-color 0.14s, border-color 0.14s, color 0.14s; touch-action: manipulation;} :where(.ds-tracking) button:hover:not(:disabled) {background: var(--hover, #3a3c42); border-color: #62646b; color: #fff;} :where(.ds-tracking) button:active:not(:disabled) {background: #27282c;} :where(.ds-tracking) button:disabled {color: #81848b; cursor: default; background: #292a2e; border-color: #34353b;} :where(.ds-tracking) button[aria-pressed=\"true\"], :where(.ds-tracking) button[aria-expanded=\"true\"] {color: var(--key, #f2c14e); background: var(--active, #483c24); border-color: #7e6634;} :where(.ds-tracking) button:focus-visible {outline: 2px solid var(--key, #f2c14e); outline-offset: 1px;} :where(.ds-tracking) .ds-icon {fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linejoin: round; stroke-linecap: round; flex: none; pointer-events: none;} :where(.ds-tracking) .ds-toggle {justify-content: flex-start; padding: 0 7px;} :where(.ds-tracking) .ds-toggle .ds-icon {width: 16px; height: 16px; padding: 1px; border-radius: 4px; background: var(--well, #191a1d); stroke: transparent; border: 1px solid #74767c;} :where(.ds-tracking) .ds-toggle[aria-pressed=\"true\"] .ds-icon {background: var(--key, #f2c14e); stroke: #1f1a10; border-color: var(--key, #f2c14e); stroke-width: 2.6;} @media (prefers-reduced-motion: reduce) {:where(.ds-tracking) button {transition:none}}"
+    },
+    {
+      "name": "Camera options",
+      "kind": "custom",
+      "refersTo": "popup",
+      "description": "Mark the active focal length with a check.",
+      "html": "<div class=\"ds-lens\"><div class=\"ds-menu ds-popup\" role=\"listbox\" aria-label=\"Focal length\"><button type=\"button\" role=\"option\" aria-selected=\"false\">70 mm</button><button type=\"button\" role=\"option\" aria-selected=\"true\">85 mm<span class=\"ds-spacer\"></span><svg aria-hidden=\"true\" width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" class=\"ds-icon\"><path d=\"M4 12l5 5L20 6\"/></svg></button><button type=\"button\" role=\"option\" aria-selected=\"false\">105 mm</button></div></div>",
+      "css": ":where(.ds-lens) {font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--text, #eeeef0); caret-color: var(--key, #f2c14e);} :where(.ds-lens) button {font: inherit; color: inherit; min-width: 0;} :where(.ds-lens) button {display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 500; font-size: 12.5px; min-width: 30px; min-height: 30px; padding: 0 10px; border: 1px solid var(--stroke, #414248); border-radius: 6px; background: var(--raised, #303135); color: #e1e2e6; cursor: pointer; transition: background-color 0.14s, border-color 0.14s, color 0.14s; touch-action: manipulation;} :where(.ds-lens) button:hover:not(:disabled) {background: var(--hover, #3a3c42); border-color: #62646b; color: #fff;} :where(.ds-lens) button:active:not(:disabled) {background: #27282c;} :where(.ds-lens) button:disabled {color: #81848b; cursor: default; background: #292a2e; border-color: #34353b;} :where(.ds-lens) button[aria-pressed=\"true\"], :where(.ds-lens) button[aria-expanded=\"true\"] {color: var(--key, #f2c14e); background: var(--active, #483c24); border-color: #7e6634;} :where(.ds-lens) button:focus-visible {outline: 2px solid var(--key, #f2c14e); outline-offset: 1px;} :where(.ds-lens) .ds-icon {fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linejoin: round; stroke-linecap: round; flex: none; pointer-events: none;} :where(.ds-lens) .ds-spacer {flex: 1 1 auto;} :where(.ds-lens) .ds-popup {color: var(--text, #eeeef0); background: #2b2d31; box-shadow: 0 10px 38px #0009; border: 0; border-radius: 9px; overflow: auto; overscroll-behavior: contain;} :where(.ds-lens) .ds-menu {padding: 5px; display: grid; gap: 2px;} :where(.ds-lens) .ds-menu button {padding: 0 10px; justify-content: start; min-height: 33px; gap: 10px; white-space: nowrap; background: #2f3135; border-color: #35373c;} :where(.ds-lens) .ds-menu button[aria-selected=\"true\"] {color: var(--key, #f2c14e);} @media (prefers-reduced-motion: reduce) {:where(.ds-lens) button {transition:none}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The dim studio",
+    "overview": "A photographer can move a light in Studio and watch its shadow change in Camera. Both views share a dark gray surround so the photographer can judge the color of the portrait.\n\nThe Scene list identifies the selected object. Its settings stay next to the views, with the value and unit beside each adjustment.",
+    "keyCharacteristics": [
+      "Amber marks active tools and selected equipment.",
+      "The same axis colors appear in Studio and Transform.",
+      "Scene objects and inspector fields scroll independently."
+    ],
+    "rules": [
+      {
+        "name": "The Axis Rule",
+        "body": "Match X, Y and Z to their handles in Studio. Keep the letters visible with the colors.",
+        "section": "colors"
+      },
+      {
+        "name": "The Readout Rule",
+        "body": "Right-align numeric fields and keep the unit outside the editable value.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do keep Add beside Scene and the exposure controls under Camera.",
+      "Do show a check mark on the selected color swatch."
+    ],
+    "donts": [
+      "Don't tint the camera surround to match the backdrop.",
+      "Don't scroll the toolbars with the inspector fields."
+    ]
+  }
+}
