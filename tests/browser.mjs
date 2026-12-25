@@ -625,8 +625,14 @@ const sections = {
     assert.equal(await el('[data-space="loft"] span').last().textContent(), "30 × 40 × 10.67 ft");
     await click('[data-space="home"]');
     assert.equal(await el(".space-view").getAttribute("href"), "/studio/#room=home");
-    await btn("White");
-    assert.equal(await el('[data-subject="bob"]').getAttribute("href"), "/studio/#model=bob-white");
+    assert.equal(await el("#models button").count(), 0);
+    const portraits = ["curls-black", "short-white", "bob-black"];
+    assert.equal(await el("#models a").count(), portraits.length);
+    for (const [i, key] of portraits.entries()) {
+      const card = el("#models a").nth(i);
+      assert.equal(await card.getAttribute("href"), "/studio/#model=" + key);
+      assert.equal(await card.locator("img").getAttribute("src"), "/img/model-" + key + ".webp");
+    }
     const initial = await el("#open-setup").getAttribute("href");
     assert.match(initial, /^\/studio\/#s=/);
     await btn("Top");
@@ -673,11 +679,33 @@ const sections = {
     await el("[data-wipe] input").press("End");
     assert.equal(await el("[data-wipe]").evaluate((n) => n.style.getPropertyValue("--at")), "100%");
     await el("#light").scrollIntoViewIfNeeded();
-    await el("#sweep").waitFor();
+    const flat = role("checkbox", "Black V-flat on camera right");
+    await flat.waitFor();
+    assert.equal(await flat.isChecked(), false);
+    assert.equal(await el("#backdrop").inputValue(), "5");
     await el("#sweep").press("ArrowRight");
-    assert.equal(await el(".sweep output").textContent(), "42° left");
-
+    assert.equal(await el('output[for="sweep"]').textContent(), "42° left");
+    await el("#backdrop").press("ArrowRight");
+    assert.equal(await el('output[for="backdrop"]').textContent(), "5.5 ft");
+    await flat.press("Space");
+    assert.ok(await flat.isChecked());
     await page.setViewportSize({ width: 1440, height: 900 });
+    const portrait = el('#light .photo[aria-busy="false"] canvas:not([hidden])');
+    await portrait.waitFor();
+    assert.ok(await flat.isChecked());
+    const firstLight = await el("#light .primary").getAttribute("href");
+    assert.match(firstLight, /^\/studio\/#s=/);
+    const backdrop = async (key) => {
+      await el("#backdrop").press(key);
+      await portrait.waitFor();
+      return portrait.evaluate((canvas) => {
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.drawImage(canvas, 0, 0, canvas.width / 3, canvas.height, 0, 0, 1, 1);
+        return ctx.getImageData(0, 0, 1, 1).data[1];
+      });
+    };
+    const close = await backdrop("Home");
+    assert.ok(close > (await backdrop("End")) + 10, "The distant backdrop should look darker");
     await el("#studio").scrollIntoViewIfNeeded();
     await el("#power").press("ArrowLeft");
     await el("#kelvin").press("ArrowRight");
@@ -689,6 +717,12 @@ const sections = {
     assert.equal(await role("spinbutton", "Output").inputValue(), "84");
     assert.equal(await role("spinbutton", "Temperature").inputValue(), "3700");
     assert.equal(await read(), null, "Previewing a setup must not write to the autosave");
+    await page.goto("http://setlight.test" + firstLight);
+    await el('[data-id="flat"]').waitFor();
+    assert.equal(await el("#title").inputValue(), "First light");
+    await select("model");
+    assert.equal(await role("spinbutton", "Backdrop gap").inputValue(), "5.5");
+    assert.equal(await read(), null);
     console.log("Landing page, responsive controls and handoff to the studio passed");
   },
   async rooms() {

@@ -89,11 +89,8 @@ const jobs = {
     const page = await renderer();
     for (const room of ["loft", "home", "white", "black"])
       save("room-" + room + ".webp", await page.evaluate((k) => window.space(k), room));
-    for (const subject of ["curls", "bob", "short"])
-      for (const outfit of ["white", "black"]) {
-        const key = subject + "-" + outfit;
-        save("model-" + key + ".webp", await page.evaluate((k) => window.model(k), key));
-      }
+    for (const key of ["curls-black", "short-white", "bob-black"])
+      save("model-" + key + ".webp", await page.evaluate((k) => window.model(k), key));
     await page.close();
   },
   async hero() {

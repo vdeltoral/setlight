@@ -83,11 +83,12 @@ export class Photo {
     this.view.persistence = persistence(e.sources, this.lighting.sources, this.studio.head);
     e.sources = this.lighting.sources;
     e.bounces = this.lighting.bounces;
-    e.setFigure(this.studio.eyes, this.studio.forward);
     e.reset();
   }
   render(batch) {
     const e = this.engine;
+    // The landing page renders two portraits with shared shader uniforms.
+    e.setFigure(this.studio.eyes, this.studio.forward);
     e.batch = batch;
     e.frame({
       env: this.lighting,

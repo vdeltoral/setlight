@@ -27,6 +27,7 @@ import {
   mirror,
   isolate,
   cameraFocus,
+  paperGap,
   depthOfField,
 } from "../src/setup.js";
 import { POSES, loadFigure } from "../src/figure.js";
@@ -364,8 +365,55 @@ test("Setups saved before focus and black and white still open", () => {
   assert.ok(!c.focus && !c.mono);
 });
 
-import { roomExample, modelExample } from "../src/examples.js";
+import { firstLight, roomExample, modelExample } from "../src/examples.js";
 import { walls, space, spaces } from "../src/spaces.js";
+
+test("The landing portraits use black, white and black crew necks", () => {
+  for (const [key, color] of [
+    ["curls-black", "#18171d"],
+    ["short-white", "#f6f4ef"],
+    ["bob-black", "#18171d"],
+  ]) {
+    const { model } = modelExample(key);
+    assert.equal(model.outfit, "crew");
+    assert.equal(model.suit, color);
+  }
+});
+
+test("Doubling the key-to-backdrop distance quarters direct light at the same angle", () => {
+  const close = firstLight({ angle: 0, gap: 4 });
+  const distance = close.gear[0].z - close.paper.z;
+  const far = firstLight({ angle: 0, gap: 4 + distance });
+  assert.deepEqual(far.gear, close.gear);
+  assert.deepEqual(far.camera, close.camera);
+  assert.deepEqual(far.model, close.model);
+  near(paperGap(close), 4);
+  near(paperGap(far), 4 + distance);
+  // Sample along the same ray to hold the angle of incidence constant.
+  const keyAtPaper = (s) => {
+    const key = illuminate(s).sources[0];
+    return key.flux(key.position.clone().setZ(s.paper.z)).length();
+  };
+  assert.ok(keyAtPaper(close) > 0);
+  near(keyAtPaper(far), keyAtPaper(close) / 4);
+});
+
+test("The black V-flat cuts the camera-right rim and transfers with the setup", async () => {
+  const original = firstLight(),
+    flagged = firstLight({ flat: true });
+  assert.ok(!original.gear.some((o) => o.type === "flat"));
+  const panel = flagged.gear.find((o) => o.type === "flat");
+  assert.ok(panel.x > flagged.model.x && axes(panel).forward.x < 0);
+  assert.equal(panel.finish, "black");
+  const before = illuminate(original).readings(),
+    after = illuminate(flagged).readings();
+  assert.ok(before[2].signal > 0);
+  // Part of the stripbox extends above the top of the panel.
+  assert.ok(after[2].signal < before[2].signal * 0.1);
+  near(after[0].signal, before[0].signal);
+  near(after[1].signal, before[1].signal);
+  assert.deepEqual(await decodeSetup(await encodeSetup(flagged)), flagged);
+});
 
 test("Studio dimensions, window positions, backdrop transforms and models travel with setup links", async () => {
   const old = setup();

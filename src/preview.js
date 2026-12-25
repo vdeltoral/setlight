@@ -1,3 +1,4 @@
+import "./closing.js";
 import { loadFigure } from "./figure.js";
 import { Studio } from "./studio.js";
 import { Room } from "./room.js";

@@ -219,38 +219,31 @@
         <div class="head">
           <div>
             <h2>Light different faces</h2>
-            <p>
-              Choose a face, body type, skin tone and hairstyle. Compare black and white clothing under the
-              same lights.
-            </p>
-          </div>
-          <div class="segment wardrobe" role="group" aria-label="Clothing color">
-            <button type="button" data-tone="black" aria-pressed="true">Black</button>
-            <button type="button" data-tone="white" aria-pressed="false">White</button>
+            <p>Choose a face, body type, skin tone and hairstyle.</p>
           </div>
         </div>
         <div class="subjects">
-          <a href="/studio/#model=curls-black" data-subject="curls"
+          <a href="/studio/#model=curls-black"
             ><img
               loading="lazy"
               src="/img/model-curls-black.webp"
-              alt="Curls and a crew neck against a warm brown backdrop"
+              alt="Model with curls and a black T-shirt against a warm brown backdrop"
               width="720"
               height="1080"
           /></a>
-          <a href="/studio/#model=short-black" data-subject="short"
+          <a href="/studio/#model=short-white"
             ><img
               loading="lazy"
-              src="/img/model-short-black.webp"
-              alt="Short hair and a turtleneck against a blue backdrop"
+              src="/img/model-short-white.webp"
+              alt="Model with short hair and a white T-shirt against a blue backdrop"
               width="720"
               height="1080"
           /></a>
-          <a href="/studio/#model=bob-black" data-subject="bob"
+          <a href="/studio/#model=bob-black"
             ><img
               loading="lazy"
               src="/img/model-bob-black.webp"
-              alt="A bob and a sleeveless top against a gray backdrop"
+              alt="Model with a bob and a black T-shirt against a gray backdrop"
               width="720"
               height="1080"
           /></a>
@@ -642,10 +635,18 @@
               offline use.
             </p>
             <a class="button primary large" href="/studio/">Open studio</a>
-            <div class="sweep" hidden>
+            <div class="sweep" role="group" aria-label="Portrait lighting" hidden>
               <label for="sweep">Key light</label>
-              <input type="range" id="sweep" min="0" max="20" step="0.01" value="6" />
-              <output for="sweep">48° left</output>
+              <input type="range" id="sweep" min="-120" max="120" value="-48" />
+              <output for="sweep" aria-hidden="true">48° left</output>
+              <div class="modifiers" hidden>
+                <label for="backdrop">Backdrop gap</label>
+                <input type="range" id="backdrop" min="4" max="16" step="0.5" value="5" />
+                <output for="backdrop" aria-hidden="true">5 ft</output>
+                <label class="flat"
+                  ><input type="checkbox" id="vflat" autocomplete="off" />Black V-flat on camera right</label
+                >
+              </div>
             </div>
           </div>
         </div>
