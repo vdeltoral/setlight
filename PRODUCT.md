@@ -8,7 +8,7 @@ web
 
 ## Users
 
-Portrait photographers planning a shoot or comparing setups with other photographers.
+Experienced professional portrait photographers rely on Setlight to plan shoots, compare lighting setups and reproduce them on set. They need repeatable exposure and light ratios, with a clear distinction between measured output and estimates.
 
 ## Product Purpose
 
@@ -20,7 +20,7 @@ A public website for photographers: a landing page at / and the studio at /studi
 
 ## Capabilities and Constraints
 
-Independent lights with adjustable output and color temperature, reflectors, V-flats, a gray or colored sweep, a movable camera, poses, framing, sensor equivalents, depth of field, saved shots, shared links and undoable edits. Preserve the linked studio and camera views. The lens range is 12 to 200 mm. Full frame is the default. The simulation estimates lighting. There is no measured calibration for a particular fixture.
+Independent lights with adjustable output and color temperature, reflectors, V-flats, a gray or colored sweep, a movable camera, poses, framing, sensor equivalents, depth of field, saved shots, shared links and undoable edits. Preserve the linked studio and camera views. The lens range is 12 to 200 mm. Full frame is the default. The simulation estimates lighting. Photographers can enter measured output at 1 m. Setlight has no manufacturer profiles.
 
 ## Evidence on Hand
 

@@ -7,8 +7,8 @@ export function meter(trigger, photo) {
   graph.setAttribute("aria-label", "RGB histogram");
   const ctx = graph.getContext("2d"),
     input = node("canvas", "");
-  input.width = Math.max(1, Math.round(photo.canvas.width * 0.5));
-  input.height = Math.max(1, Math.round(photo.canvas.height * 0.5));
+  input.width = photo.canvas.width;
+  input.height = photo.canvas.height;
   const read = input.getContext("2d", { willReadFrequently: true });
   const levels = node("div", "row");
   const title = heading("histogram", "Histogram");
@@ -49,9 +49,20 @@ export function meter(trigger, photo) {
       label(high ? "Strongest direct light = 0 EV" : "No direct light", "muted"),
     );
     for (const row of rows) {
-      const stops = row.signal ? Math.log2(row.signal / high) : null;
+      const stops = row.signal ? Math.round(10 * Math.log2(row.signal / high)) / 10 : null;
       panel.append(
-        node("div", "row", label(row.name), label(stops === null ? "Blocked" : stops.toFixed(1) + " EV")),
+        node(
+          "div",
+          "row",
+          label(row.name),
+          label(
+            stops === null
+              ? "No direct light"
+              : stops.toFixed(1) +
+                  " EV · " +
+                  (row.aperture < 0.1 ? "< f/0.1" : "f/" + row.aperture.toFixed(1)),
+          ),
+        ),
       );
     }
   }

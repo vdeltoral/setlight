@@ -26,7 +26,7 @@ Setlight needs WebGL 2 and hardware acceleration. The browser tests run in Chrom
 4. Select **Model**. Try a different face, body type or hairstyle. Compare the same setup with black and white clothing.
 5. Choose **Export → Setup sheet** for a floor plan, equipment positions and camera settings to take to the shoot.
 
-The simulation estimates exposure and reflected light. Check the settings on set with a meter or a test shot.
+Choose **Meter at 1 m** on a light to enter measured lux or a flash f-number at ISO 100. The simulation estimates beam patterns and reflected light. Check exposure on set with a meter or a test shot.
 
 ## Where work is saved
 

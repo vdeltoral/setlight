@@ -336,6 +336,7 @@ export function light(id, name, mod, x, y, z, power, kelvin = 5600) {
     size: 100,
     watts: 300,
     ws: 400,
+    output: 0,
     stops: 5,
     mode: "led",
     track: true,
@@ -454,7 +455,7 @@ export function setup(key = "soft") {
   let shot = "bust";
   switch (key) {
     case "rembrandt":
-      Object.assign(k, { x: -4.3, y: 7.55, z: 7.6, mod: "square", power: 100 });
+      Object.assign(k, { x: -3.4, y: 8.05, z: 8.7, mod: "square", power: 100 });
       model.yaw = 9;
       flat.finish = "black";
       s.gear = [k, flat];
@@ -567,27 +568,46 @@ export function isPristine(s) {
   if (!originals.has(s.preset)) originals.set(s.preset, JSON.stringify(setup(s.preset)));
   return JSON.stringify(s) === originals.get(s.preset);
 }
-// Approximate black-body tint relative to the camera's white balance.
+// Kang et al. (2002) Planckian locus, then xyY to linear sRGB. Keep Y at
+// unity so a change of source tint alone doesn't change its rated output.
 export function temperature(k) {
-  const t = k / 100;
-  const ch = (x) => clamp(x / 255, 0, 1) ** 2.2;
+  const t = 1000 / k;
+  const x =
+    k <= 4000
+      ? ((-0.2661239 * t - 0.2343589) * t + 0.8776956) * t + 0.17991
+      : ((-3.0258469 * t + 2.1070379) * t + 0.2226347) * t + 0.24039;
+  const y =
+    k <= 2222
+      ? ((-1.1063814 * x - 1.3481102) * x + 2.18555832) * x - 0.20219683
+      : k <= 4000
+        ? ((-0.9549476 * x - 1.37418593) * x + 2.09137015) * x - 0.16748867
+        : ((3.081758 * x - 5.8733867) * x + 3.75112997) * x - 0.37001483;
+  const X = x / y,
+    Z = (1 - x - y) / y;
   return V(
-    t <= 66 ? 1 : ch(329.7 * (t - 60) ** -0.1332),
-    ch(t <= 66 ? 99.47 * Math.log(t) - 161.12 : 288.12 * (t - 60) ** -0.0755),
-    t >= 66 ? 1 : ch(138.52 * Math.log(t - 10) - 305.04),
-  );
+    3.24045 * X - 1.53714 - 0.49853 * Z,
+    -0.96927 * X + 1.87601 + 0.04156 * Z,
+    0.05564 * X - 0.20403 + 1.05723 * Z,
+  ).clampScalar(0.001, Infinity);
 }
+// A source stores a full-power flux (lm for continuous, lm s for flash).
+// The fallback efficacies are estimates. Keep the working buffer near 1
+// by representing 20 lux seconds as one unit, and positions in feet.
+export const metre = 1 / 0.3048,
+  lightUnit = 20,
+  meterConstant = 250;
+export const fullOutput = (l) => l.output || (l.mode === "led" ? l.watts * 150 : l.ws * 22.5);
 export function energy(l, c) {
   if (!l.enabled) return 0;
-  const output =
-    l.mode === "led" ? ((l.watts * l.power) / 100) * (125 / c.shutter) : l.ws * 2 ** -l.stops * 18;
-  return output * 0.67;
+  const fraction = l.mode === "led" ? l.power / 100 / c.shutter : 2 ** -l.stops;
+  return (fullOutput(l) * fraction * metre ** 2) / lightUnit;
 }
-export const exposure = (c) => 1.55 * 2 ** c.ev * (c.iso / 200) * (4 / c.f) ** 2;
+export const meterAperture = (signal, iso) => Math.sqrt((signal * lightUnit * iso) / meterConstant);
+// A diffuse grey card at the metered aperture returns its linear reflectance.
+export const exposure = (c) => (Math.PI * 2 ** c.ev * (lightUnit * c.iso)) / (meterConstant * c.f ** 2);
 export function emission(l, c) {
   const gel = new Color(l.gel);
   return temperature(l.kelvin)
-    .divide(temperature(c.wb))
     .multiply(V(gel.r, gel.g, gel.b))
     .multiplyScalar(energy(l, c));
 }

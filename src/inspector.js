@@ -18,6 +18,7 @@ import { studioControls } from "./space-inspector.js";
 import { icon } from "./icons.js";
 import { dial } from "./dial.js";
 import { meteredEV } from "./light.js";
+import { fullReading, setFullReading } from "./emitters.js";
 import {
   at,
   add,
@@ -55,6 +56,7 @@ import {
   poses,
   frame,
   frames,
+  fullOutput,
   isos,
   apertures,
   shutters,
@@ -602,6 +604,7 @@ export class Inspector {
           (mod) => {
             if (o.mod !== mod) {
               o.beam = 0;
+              o.output = 0;
               if (!mods[mod].gobo) o.focus = 0;
               o.mod = mod;
             }
@@ -622,18 +625,45 @@ export class Inspector {
         ),
         read("Face size", () => dims(o)),
       );
+      const led = o.mode === "led";
+      const reading = led ? "Full power" : "Full power f-stop · ISO 100";
       section(
-        mode("Source", { led: "Continuous", flash: "Strobe" }, o.mode, (v) => (o.mode = v)),
-        ...(o.mode === "led"
-          ? [range("Rated power", "watts", 1, 2400, "W"), range("Output", "power", 0, 100, "%")]
-          : [
-              range("Flash energy", "ws", 1, 2400, "Ws"),
-              choose(
-                "Power",
-                "stops",
-                mapOf([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], (i) => "1/" + 2 ** i),
+        mode("Source", { led: "Continuous", flash: "Strobe" }, o.mode, (v) => {
+          if (o.mode !== v) o.output = 0;
+          o.mode = v;
+        }),
+        !isSnoot(o)
+          ? mode(
+              "Output basis",
+              { rated: "Rated", meter: "Meter at 1 m" },
+              o.output ? "meter" : "rated",
+              (v) => (o.output = v === "meter" ? fullOutput(o) : 0),
+            )
+          : null,
+        o.output
+          ? row(
+              reading,
+              numeric(
+                reading,
+                led ? 1 : 0.1,
+                led ? 99999999 : 4096,
+                led ? 1 : 0.1,
+                led ? "lux" : "",
+                () => fullReading(o),
+                (v) => setFullReading(o, v),
+                "photometric",
               ),
-            ]),
+            )
+          : led
+            ? range("Rated power", "watts", 1, 2400, "W")
+            : range("Flash energy", "ws", 1, 2400, "Ws"),
+        led
+          ? range("Output", "power", 0, 100, "%")
+          : choose(
+              "Power",
+              "stops",
+              mapOf([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], (i) => "1/" + 2 ** i),
+            ),
         range("Temperature", "kelvin", 2000, 10000, "K", 50, "temp"),
         colors(api, o, "gel", "Gel"),
       );

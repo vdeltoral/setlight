@@ -82,6 +82,21 @@ Choose **Window blinds** or add an **Optical snoot**. The slit, blinds and circl
 
 For a quick comparison, capture a reference with **B** in **Window blinds**, then set focus to 3 ft (0.91 m). The projected stripes soften. The camera keeps the portrait sharp. **Beam angle** changes the size of the projection. The amount of blur depends on the distance to the surface and the aperture of the simulated projector.
 
+## Match a light to a meter reading
+
+**Rated** estimates output from watts for continuous lights and watt-seconds for strobes. Two fixtures with the same rating can give different readings. If you have the fixture and modifier, measure them together.
+
+1. Select the light. Choose **Continuous** or **Strobe**, then match the modifier, size and beam angle to your setup.
+2. Run the real light at full power with the modifier in place and no gel. Turn off other lights and minimize reflected light. Put a flat incident receptor on the beam axis, 1 m from the front of the modifier. Point it at the center of the light.
+3. Choose **Meter at 1 m**. Replace the estimate with the measured lux for continuous light or the flash f-number at ISO 100. For f/8, enter **8**.
+4. Set the dimmer or flash power for the shot. Add any gel after you enter the reading.
+
+Changing the size or beam angle recalculates the reading from the same total output. Measure again for the new setting. Changing the modifier, switching source type or choosing **Rated** clears the measurement. Optical snoots use rated power only.
+
+Open **Histogram and light meter** to compare direct light at the face. Each row gives the f-stop for that source alone at the camera’s ISO and shutter speed. The strongest source reads 0 EV. A light at −2 EV delivers one quarter as much direct exposure. The virtual flat receptor faces each source in turn. These readings exclude bounce, white balance and exposure compensation.
+
+**Auto exposure** uses a separate estimate. It faces the camera and includes reflected light. The histogram measures the finished image, including white balance and exposure compensation. It ignores overlays.
+
 ## Shots, links and overlays
 
 **Save shot** keeps the photograph with its whole setup, up to 40 of them, in browser storage. Click a shot to restore it, or open its menu to compare, rename or delete it.
@@ -94,8 +109,8 @@ The **Overlays** menu has the composition grid, false color and a clipping warni
 
 The studio view uses work lights. Judge exposure in the camera view. While you adjust a light or reflector, the preview blends recent lighting samples to keep shadows steady. When you stop, the renderer finishes 128 samples at the new position. Let the yellow bar finish before capturing a comparison. Exports always use a fresh render.
 
-The renderer samples both wings of a V-flat, the reflector, the floor, the paper and the room surfaces. A small patch on the upper chest approximates light reflected by the clothing. It supports up to 12 lights and 24 total pieces of gear.
+Setlight supports up to 12 lights and 24 pieces of gear in total. It models one bounce from both wings of a V-flat, the reflector, the floor, the paper and the room surfaces. A small patch on the upper chest approximates light reflected by clothing.
 
-Continuous sources use input watts and a dimmer percentage. Flash uses watt-seconds at full power and a fractional setting. Shutter time affects continuous light. ISO, aperture and EV compensation affect both types. The histogram samples the displayed image. Direct light readings show relative stops at the face, with the strongest source at 0 EV. Each reading uses a virtual receptor aimed at that light and excludes bounce.
+Shutter time affects continuous light and daylight. The camera assumes it captures the whole flash. ISO, aperture and EV compensation affect all sources. Depth of field uses a thin lens.
 
-Fixture efficiency, temperature, gels and reflections are approximations. Confirm exposure with a meter or a test shot. Depth of field uses a thin lens. Flash sync, lens distortion, exact manufacturer output and collisions between pieces of gear are outside the model.
+Rated output assumes 150 lm/W for continuous lights and 22.5 lm·s/Ws for strobes before modifier losses. The flat meter uses a calibration constant of 250. A reading at 1 m sets output at one point. Beam patterns, dimmer response, daylight, skin, gels and reflected color remain estimates. Setlight does not model flash sync, lens transmission or spectral response. Check exposure and color on set with a meter and a test shot.

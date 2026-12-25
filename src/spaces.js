@@ -124,3 +124,33 @@ export function walls(room) {
     return { side, center, forward, right, yaw, width: w, height, holes, color: paints[paint] };
   });
 }
+
+// Share the clear glass dimensions with the emitter, including the frame
+// and the bars between panes. Coordinates are local to the wall.
+export function panes(wall) {
+  const glass = [];
+  for (const { x, y, width, height, kind } of wall.holes) {
+    if (kind === "door") continue;
+    const nx = width > 3 ? 2 : 1,
+      ny = Math.max(1, Math.round(height / 3.5));
+    const w = (width - 0.1 - (nx - 1) * 0.055) / nx;
+    const h = (height - 0.1 - (ny - 1) * 0.055) / ny;
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const px = x + (i - (nx - 1) / 2) * (w + 0.055),
+          py = y + (j - (ny - 1) / 2) * (h + 0.055);
+        glass.push({
+          x: px,
+          y: py,
+          width: w,
+          height: h,
+          position: wall.center
+            .clone()
+            .addScaledVector(wall.right, px)
+            .addScaledVector(wall.forward, 0.035)
+            .add(v(0, py, 0)),
+        });
+      }
+  }
+  return glass;
+}

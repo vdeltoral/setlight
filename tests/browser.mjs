@@ -1,4 +1,5 @@
 import { chromium } from "playwright-core";
+import { build } from "esbuild";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
@@ -11,6 +12,7 @@ import { pathToFileURL } from "node:url";
 // few at a time. Motion is timed, so it runs once the others have finished.
 const names = [
   "exposure",
+  "lighting",
   "aim",
   "studio",
   "scene",
@@ -467,7 +469,7 @@ async function shotPixels() {
     return data.reduce((a, b) => a + b) / data.length;
   });
 }
-// Frame pacing sets how the lens is sampled, so finished renders differ slightly.
+// Accumulation order can affect rounding.
 const near = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 0.1, a + " differs from " + b));
 async function capture() {
   // Shots keep the setup, survive a reload, compare and can be restored.
@@ -810,13 +812,46 @@ const sections = {
   motion: lightingMotion,
   aim: aimControls,
   studio: studioInteractions,
+  async lighting() {
+    const { outputFiles } = await build({
+      entryPoints: ["tests/lighting.js"],
+      bundle: true,
+      write: false,
+      loader: { ".bin": "binary" },
+      target: "es2022",
+    });
+    await page.addScriptTag({ content: outputFiles[0].text });
+    const results = await page.evaluate(() => window.checkLight());
+    console.log("Grey card, blocked catchlights and sample order", results);
+    for (const key of ["continuous", "flash", "slow"])
+      for (const code of results[key]) assert.ok(Math.abs(code - 118) <= 2, key + " grey card " + code);
+    for (const code of results.half) assert.ok(Math.abs(code - 72) <= 3, "One stop down " + code);
+    assert.ok(results.glint > 30, "Missing catchlight with an unobstructed softbox");
+    assert.ok(results.peak < 5, "A catchlight survives the flag");
+    assert.ok(results.delta < 0.1, "Batch size or drag history changed the finished image");
+  },
   async exposure() {
     const first = await pixels();
     await btn("Histogram and light meter");
     assert.ok(await el(".meter canvas").isVisible());
-    assert.match(await el(".meter").textContent(), /Strongest direct light = 0 EVKey light0.0 EV/);
+    assert.match(await el(".meter").textContent(), /Strongest direct light = 0 EVKey light0.0 EV · f\/3.8/);
     await press("Escape");
     assert.ok(first[0] > 40 && first[2] > 20);
+    await btn("Meter at 1 m");
+    near(await pixels(), first);
+    await number("Full power", 2000);
+    assert.ok((await pixels())[0] < first[0] - 10);
+    await page.reload();
+    await el("body.ready").waitFor();
+    assert.equal(await role("spinbutton", "Full power").inputValue(), "2000");
+    await btn("Strobe");
+    assert.equal((await read()).gear[0].output, 0);
+    await btn("Meter at 1 m");
+    await number("Full power f-stop · ISO 100", 11.3);
+    assert.equal(await role("spinbutton", "Full power f-stop · ISO 100").inputValue(), "11.3");
+    await choose("Modifier", "Softbox");
+    assert.equal((await read()).gear[0].output, 0);
+    await btn("Reset preset");
     await number("Output", 15);
     const dim = await pixels();
     assert.ok(dim[0] < first[0] - 10);
@@ -1005,7 +1040,7 @@ const sections = {
 };
 try {
   mkdirSync("tests/.cache", { recursive: true });
-  if (section !== "landing") {
+  if (!["landing", "lighting"].includes(section)) {
     await page.goto(pathToFileURL(resolve("index.html")).href);
     await el("body.ready").waitFor();
   }

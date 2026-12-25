@@ -11,7 +11,7 @@ loadFigure().then(() => {
     const s = setup(key);
     studio.set(s);
     photo.set(s);
-    for (let i = 0; i < 16; i++) {
+    while (photo.engine.busy) {
       photo.render(8);
       await new Promise(requestAnimationFrame);
     }

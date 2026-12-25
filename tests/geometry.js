@@ -22,6 +22,11 @@ import {
   add,
   History,
   energy,
+  emission,
+  exposure,
+  metre,
+  temperature,
+  passive,
   clearance,
   face,
   mirror,
@@ -34,6 +39,7 @@ import { POSES, loadFigure } from "../src/figure.js";
 import { Studio } from "../src/studio.js";
 import { loadSetup, encodeSetup, decodeSetup } from "../src/files.js";
 import { illuminate, meteredEV } from "../src/light.js";
+import { fullReading, setFullReading, source, sampleSource, directSignal, PASSES } from "../src/emitters.js";
 
 function camera(c) {
   const { aspect, fov } = optics(c);
@@ -134,12 +140,14 @@ test("Older setups retain manual edits and get the new default height", () => {
   delete s.gear[0].aim;
   delete s.gear[0].beam;
   delete s.gear[0].focus;
+  delete s.gear[0].output;
   Object.assign(s.camera, { frame: "", track: false, tilt: 15 });
   const restored = loadSetup(JSON.stringify(s));
   assert.equal(restored.model.height, 70 / 12);
   assert.equal(restored.camera.tilt, 15);
   assert.equal(restored.gear[0].aim, null);
   assert.equal(restored.gear[0].focus, 0);
+  assert.equal(restored.gear[0].output, 0);
 });
 test("Light power scales with watts, dimmer and flash fractions", () => {
   const s = setup(),
@@ -154,6 +162,109 @@ test("Light power scales with watts, dimmer and flash fractions", () => {
   l.enabled = false;
   s.gear[1].enabled = false;
   assert.equal(illuminate(s).sources.length, 0);
+});
+test("A flat meter at 1 m agrees with the entered lux and flash readings through a large modifier", async () => {
+  const s = setup("single"),
+    lamp = s.gear[0],
+    f = face(s);
+  Object.assign(lamp, { x: f.x, y: f.y, z: f.z + metre, power: 100, size: 150 });
+  Object.assign(s.camera, { iso: 100, f: 8, shutter: 125 });
+  constrain(s);
+  const reading = () => illuminate(s).readings()[0];
+  setFullReading(lamp, 20000);
+  near(fullReading(lamp), 20000);
+  near(reading().aperture, 8);
+  near((reading().signal * exposure(s.camera)) / Math.PI, 1);
+  s.camera.shutter = 250;
+  near(reading().aperture, Math.sqrt(32));
+  lamp.power = 50;
+  near(reading().aperture, 4);
+  near(fullReading(lamp), 20000);
+  Object.assign(lamp, { mode: "flash", output: 0, stops: 0 });
+  setFullReading(lamp, 8);
+  near(reading().aperture, 8);
+  s.camera.shutter = 15;
+  lamp.stops = 2;
+  near(reading().aperture, 4);
+  s.camera.iso = 400;
+  near(reading().aperture, 8);
+  const restored = await decodeSetup(await encodeSetup(s));
+  near(fullReading(restored.gear[0]), 8);
+  assert.deepEqual(restored, s);
+});
+test("White balance has no effect on exposure, light ratios, or the incident meter", () => {
+  const s = setup("warm"),
+    base = illuminate(s),
+    ev = meteredEV(s);
+  for (const t of [2000, 3200, 5600, 6500, 10000]) {
+    s.camera.wb = t;
+    const lit = illuminate(s);
+    assert.deepEqual(lit.readings(), base.readings());
+    assert.equal(meteredEV(s), ev);
+    const neutral = temperature(t).multiply(lit.balance);
+    near(neutral.distanceTo(V(1, 1, 1)), 0);
+    near(temperature(t).dot(V(0.2126, 0.7152, 0.0722)), 1, 0.001);
+  }
+});
+test("Beam zoom redistributes a fixed amount of energy before the gobo", () => {
+  const s = setup("single"),
+    lamp = s.gear[0];
+  for (const [mod, beam] of [
+    ["hard", 10],
+    ["hard", 100],
+    ["dish", 0],
+    ["softbox", 0],
+    ["octa", 0],
+  ]) {
+    Object.assign(lamp, { mod, beam });
+    const l = source(lamp, s);
+    let power = 0;
+    const N = 8192;
+    // Solid angle is uniform in the cosine of the polar angle.
+    for (let i = 0; i < N; i++) {
+      const u = (i + 0.5) / N;
+      const p = l.position
+        .clone()
+        .addScaledVector(l.forward, u)
+        .addScaledVector(l.right, Math.sqrt(1 - u * u));
+      power += l.flux(p).x;
+    }
+    near((2 * Math.PI * power) / N, emission(lamp, s.camera).x * mods[mod].eff, 0.001);
+    near(l.glow.x * l.area, l.intensity.x);
+  }
+});
+test("A close square diffuser follows its projected solid angle and approaches inverse square at distance", () => {
+  const s = setup("single"),
+    lamp = s.gear[0];
+  lamp.mod = "square";
+  const l = source(lamp, s);
+  const radiance = l.glow.dot(V(0.2126, 0.7152, 0.0722));
+  // On axis a uniformly bright square subtends 4t atan(t) projected
+  // steradians, with t the sine of the angle to the middle of a side.
+  const half = 11 / 12;
+  function measure(d) {
+    const t = half / Math.hypot(d, half);
+    const point = l.position.clone().addScaledVector(l.forward, d);
+    const signal = directSignal(l, point);
+    near(signal / (radiance * 4 * t * Math.atan(t)), 1, 0.02);
+    return signal;
+  }
+  assert.ok(measure(1) / measure(2) < 3);
+  near(measure(10) / measure(20), 4, 0.05);
+});
+test("A flag or unlit softbox intercepts a key and a blocked beam cannot register at the face", () => {
+  const s = setup("single"),
+    l = s.gear[0];
+  l.mod = "square";
+  const p = at(l).lerp(face(s), 0.5);
+  const flag = passive("flag", "flag", "Flag", p.x, p.y, p.z, "black");
+  Object.assign(flag, { yaw: l.yaw, tilt: l.tilt });
+  s.gear.push(flag);
+  assert.equal(illuminate(s).readings()[0].signal, 0);
+  s.gear[1] = { ...l, ...p, id: "off", enabled: false, mod: "softbox" };
+  assert.equal(illuminate(s).readings()[0].signal, 0);
+  s.gear[1].x += 4;
+  assert.ok(illuminate(s).readings()[0].signal > 0);
 });
 test("Reflector finish and orientation change the bounce samples", () => {
   const s = setup("clamshell");
@@ -206,15 +317,20 @@ test("Snoot autofocus follows the subject, and a locked distance survives reposi
 test("Opposite edges of the aperture agree on the focused blinds but diverge away from the focus plane", () => {
   const s = setup("window"),
     l = s.gear[0];
-  const sample = (distance) => {
+  const edges = (distance, offset) => {
     const lamp = illuminate(s).sources[0];
     const point = at(l)
       .addScaledVector(lamp.forward, distance)
-      .addScaledVector(lamp.up, 0.014 * distance);
-    return [-1, 1].map((sign) => lamp.flux(point, at(l).addScaledVector(lamp.up, sign / 12)).length() > 0);
+      .addScaledVector(lamp.up, offset * distance);
+    return [-1, 1].map((sign) => lamp.flux(point, at(l).addScaledVector(lamp.up, sign / 12)).length());
   };
+  const sample = (distance) => edges(distance, 0.012).map((v) => v > 0);
   const d = focusDistance(s, l);
   assert.deepEqual(sample(d), [false, false]);
+  // The feathered edge must transmit a fraction of the open slat.
+  const penumbra = edges(d, 0.014),
+    clear = edges(d, 0.031);
+  for (let i = 0; i < 2; i++) assert.ok(0 < penumbra[i] && penumbra[i] < clear[i]);
   l.focus = 3.5;
   assert.equal(sample(d).filter(Boolean).length, 1);
   assert.deepEqual(sample(3.5), [false, false]);
@@ -279,6 +395,8 @@ test("Invalid imports leave no partially valid setup", () => {
     (s) => (s.model.height = 50),
     (s) => (s.gear[0].beam = -6),
     (s) => (s.gear[0].focus = -5),
+    (s) => (s.gear[0].output = -1),
+    (s) => (s.gear[0].output = 1e20),
     (s) => (s.camera.aim = { x: 1, y: 1, z: 1 }),
     (s) => Object.assign(s.gear[0], { track: false, aim: { x: 0, y: -2, z: 1 } }),
     (s) => s.gear.push(s.gear[0]),
@@ -366,7 +484,26 @@ test("Setups saved before focus and black and white still open", () => {
 });
 
 import { firstLight, roomExample, modelExample } from "../src/examples.js";
-import { walls, space, spaces } from "../src/spaces.js";
+import { walls, space, spaces, panes } from "../src/spaces.js";
+test("Daylight and the visible window share the clear glass area, excluding frames, bars and doors", () => {
+  const s = roomExample("home");
+  s.gear = [];
+  const wall = walls(s.room).find((w) => w.side === "left"),
+    glass = panes(wall);
+  assert.equal(glass.length, 2);
+  const [l] = illuminate(s).sources;
+  near(l.area, (4 - 0.1 - 0.055) * (4.2 - 0.1));
+  for (let i = 0; i < PASSES; i++) {
+    const p = sampleSource(l, i).position;
+    assert.ok(
+      glass.some(
+        (g) => Math.abs(p.z - g.position.z) <= g.width / 2 && Math.abs(p.y - g.position.y) <= g.height / 2,
+      ),
+    );
+  }
+  s.camera.shutter *= 2;
+  near(illuminate(s).sources[0].glow.x, l.glow.x / 2);
+});
 
 test("The landing portraits use black, white and black crew necks", () => {
   for (const [key, color] of [

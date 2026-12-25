@@ -1,7 +1,7 @@
 import * as T from "three";
 import { LAYER as L, MAT, surface } from "./engine.js";
 import { at, axes, rotate, Y, V, dimensions, rad, temperature, energy, face, modelScale } from "./setup.js";
-import { walls, back } from "./spaces.js";
+import { walls, panes, back } from "./spaces.js";
 import { POSES, figure, hairVolume } from "./figure.js";
 const FX = [L.view, L.fixture],
   PROP = [L.view, L.caster],
@@ -134,7 +134,7 @@ function garment(m, o) {
         shader.fragmentShader = shader.fragmentShader.replace(
           "oPos = vec4(wp",
           `
-        if(cloth()>.5){ c=fabric; r=.79; s=.02; }
+        if(cloth()>.5){ c=fabric; r=.79; s=.02; materialId=${MAT.suit}.; }
         oPos = vec4(wp`,
         );
       else
@@ -200,25 +200,17 @@ function buildWall(shell, wall, daylight) {
       rect(trim, x + w * 0.33, y - 0.18, 0.05, 0.24, 0.07);
       continue;
     }
-    rect("sky", x, y, 0.035, w - 0.1, h - 0.1);
-    const nx = w > 3 ? 2 : 1,
-      ny = Math.max(1, Math.round(h / 3.5));
-    for (let j = 1; j < nx; j++) rect(trim, x, y, 0.05, 0.055, h);
-    for (let j = 1; j < ny; j++) rect(trim, x, y + h * (j / ny - 0.5), 0.05, w, 0.055);
   }
+  for (const p of panes(wall)) rect("sky", p.x, p.y, 0.035, p.width, p.height);
   for (const [key, vertices] of batches) {
     const geo = new T.BufferGeometry();
     geo.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
     geo.computeVertexNormals();
     const sky = key === "sky",
       color = sky ? 0xcbe3ff : key;
-    const pane = mesh(
-      g,
-      geo,
-      look(color, { noShadow: true, rough: 0.95, glow: sky ? daylight * 0.022 : 0 }),
-      VISIBLE,
-    );
+    const pane = mesh(g, geo, look(sky ? 0x393e46 : color, { noShadow: true, rough: 0.95 }), VISIBLE);
     if (sky) {
+      g.userData.sky = pane;
       const mat = pane.userData.room;
       mat.color.setScalar(0.055);
       mat.emissive.set(color).multiplyScalar(daylight * 0.019);
@@ -298,7 +290,7 @@ function buildLight(g, l) {
     const j = 2 * i,
       k = (2 * i + 2) % (2 * n);
     shell.push(j, j + 1, k, k, j + 1, k + 1);
-    cap.push(0, 0, 0, x * 0.978, y * 0.978, 0, f * w * Math.cos(t) * 0.978, f * h * Math.sin(t) * 0.978, 0);
+    cap.push(0, 0, 0, x, y, 0, f * w * Math.cos(t), f * h * Math.sin(t), 0);
     if (n <= 16) rod(head, v, rear, 0.012, 0x55575a, FX);
   }
   const geo = (arr, index) => {
@@ -312,8 +304,8 @@ function buildLight(g, l) {
   mesh(head, n <= 16 ? body.toNonIndexed() : body, look(black, { side: T.DoubleSide, rough: 0.64 }), FX);
   if (n <= 16) body.dispose();
   for (let i = 0; i < n; i++) rod(head, rim[i], rim[(i + 1) % n], 0.018, 0x25262a, FX);
-  const panel = mesh(head, geo(cap), look(0xfefefe, { side: T.DoubleSide }), FX);
-  panel.position.z = -0.015;
+  const panel = mesh(head, geo(cap), look(0x909090, { side: T.DoubleSide }), FX);
+  panel.layers.enable(L.caster);
   for (const [z, r, d, color] of [
     [0.07, 0.243, 0.14, metal],
     [0.4, 0.215, 0.65, black],
@@ -479,9 +471,6 @@ export class Studio {
             .copy(color)
             .multiplyScalar(power > 0 ? Math.min(0.95, Math.sqrt(power * 0.006) + 0.2) : 0);
           mat.color.setScalar(power > 0 ? 0.28 : 0.12);
-          const u = panel.material.uniforms;
-          u.color.value.copy(power > 0 ? color : new T.Color(0.28, 0.28, 0.28));
-          u.glow.value = power * 0.085;
           if (power > 0 && i < this.lamps.length) {
             const lamp = this.lamps[i++];
             lamp.color.copy(color);
@@ -515,6 +504,37 @@ export class Studio {
     this.eyes = p.eyes.map((v) => v.clone().applyMatrix4(world));
     this.forward = p.forward.clone().transformDirection(world);
     this.head = p.head.clone().applyMatrix4(world);
+  }
+  emitters(sources) {
+    // The visible diffuser and the sampled rays must agree, even after
+    // a shutter change that leaves the room geometry intact.
+    function bind(mesh, light) {
+      const u = mesh.material.uniforms;
+      u.emitting.value = !!light;
+      if (!light) return;
+      u.glow.value.copy(light.glow);
+      u.kind.value = light.kind;
+      u.cone.value.set(...light.cone);
+      u.gobo.value = light.gobo || 0;
+      u.goboScale.value = light.goboScale || 1;
+      u.focus.value = light.focus || 1;
+    }
+    for (const [id, part] of this.parts) {
+      const { panel } = part.userData;
+      if (panel)
+        bind(
+          panel,
+          sources.find((l) => l.id === id),
+        );
+    }
+    for (const {
+      userData: { sky, wall },
+    } of this.shell.children)
+      if (sky)
+        bind(
+          sky,
+          sources.find((l) => l.wall === wall.side),
+        );
   }
   drawRoom(renderer, camera) {
     const swap = (m) => {

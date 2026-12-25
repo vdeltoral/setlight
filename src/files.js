@@ -34,6 +34,7 @@ import {
 } from "./setup.js";
 
 import { validateSpace, walls } from "./spaces.js";
+import { fullReading } from "./emitters.js";
 const limits = {
   boom: [-6, 6],
   x: [-140, 140],
@@ -49,6 +50,7 @@ const limits = {
   size: [12, 180],
   power: [0, 100],
   watts: [1, 2400],
+  output: [0, 1e10],
   ws: [1, 2400],
   stops: [0, 10],
   kelvin: [2000, 10000],
@@ -80,7 +82,9 @@ function parseObject(o, template) {
   for (const key of Object.keys(template)) {
     const v =
       o[key] === undefined &&
-      (["height", "aim", "beam", "focus", "mono", "face", "build", "hairstyle", "outfit"].includes(key) ||
+      (["height", "aim", "beam", "focus", "mono", "face", "build", "hairstyle", "outfit", "output"].includes(
+        key,
+      ) ||
         (template.type === "paper" && ["x", "y", "z", "yaw", "visible"].includes(key)))
         ? template[key]
         : o[key];
@@ -128,6 +132,7 @@ export function loadSetup(text) {
     check(["light", "flat", "bounce", "flag"].includes(o.type));
     check(!/^g\d+$/.test(o.id) || +o.id.slice(1) < s.next);
     if (o.type === "flat") check(["white", "black"].includes(o.finish));
+    if (o.type === "light" && o.output) check(!mods[o.mod]?.gobo);
     return parseObject(o, o.type === "light" ? light() : passive(o.type));
   });
   check(new Set(objects(s).map((o) => o.id)).size === objects(s).length);
@@ -327,7 +332,11 @@ export function sheet(s, photo) {
             (beamAngle(o) ? " · " + beamAngle(o) + "°" : "") +
             (isSnoot(o) ? (o.focus ? " · Focus " : " · AF ") + foot(focusDistance(s, o)) : ""),
           Math.round(mod.width * 12) + " × " + Math.round(mod.height * 12) + " in",
-          o.mode === "led" ? o.watts + " W at " + o.power + "%" : o.ws + " Ws at 1/" + 2 ** o.stops,
+          o.mode === "led"
+            ? (o.output ? Math.round(fullReading(o)) + " lux at 1 m" : o.watts + " W") + " · " + o.power + "%"
+            : (o.output ? "f/" + fullReading(o).toFixed(1) + " at 1 m ISO 100" : o.ws + " Ws") +
+              " · 1/" +
+              2 ** o.stops,
           o.kelvin + " K",
           o.gel,
         ].join("    ")

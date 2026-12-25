@@ -1163,6 +1163,9 @@ aside {
 .number:hover {
   border-color: #666972;
 }
+.number.photometric input {
+  width: 64px;
+}
 .coordinates {
   display: flex;
   gap: 6px;

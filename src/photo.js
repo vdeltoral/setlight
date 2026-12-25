@@ -73,6 +73,7 @@ export class Photo {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     this.lighting = illuminate(s);
+    this.studio.emitters(this.lighting.sources);
     this.lighting.mono = c.mono;
     // Skip the lens when its blur stays under a pixel across the whole set.
     const focus = cameraFocus(s),
@@ -82,7 +83,6 @@ export class Photo {
     this.headRadius = 0.62 * modelScale(s.model);
     this.view.persistence = persistence(e.sources, this.lighting.sources, this.studio.head);
     e.sources = this.lighting.sources;
-    e.bounces = this.lighting.bounces;
     e.reset();
   }
   render(batch) {
