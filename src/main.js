@@ -708,7 +708,8 @@ const exportMenu = menu(
     [() => exportFile("image"), "Camera image", "photo", false, "PNG · 2048 px"],
     [() => exportFile("sheet"), "Setup sheet", "sheet", false, "PNG"],
     [() => save(state()), "Setup file", "save", false, ".setlight"],
-    ...(location.protocol === "file:" ? [] : [null, [copyLink, "Copy link", "link"]]),
+    null,
+    [copyLink, "Copy link", "link"],
   ],
   "primary",
 );

@@ -548,6 +548,17 @@ async function capture() {
   console.log("Shots, solo, mirror, overlays, focus, auto exposure and label dragging passed");
 }
 async function links() {
+  await btn("Export");
+  await role("menuitem", "Copy link").click();
+  await el("#toast:not([hidden]),#dialog[open] input").waitFor();
+  const shared = await page.evaluate(
+    async () =>
+      document.querySelector("#dialog[open] input")?.value ?? (await navigator.clipboard.readText()),
+  );
+  const destination = new URL(shared);
+  assert.equal(destination.protocol, "https:");
+  assert.equal(destination.pathname, "/studio/");
+  assert.match(destination.hash, /^#s=[\w-]+$/);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const home = "http://127.0.0.1:" + server.address().port + "/";
