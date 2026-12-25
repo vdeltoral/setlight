@@ -1,10 +1,10 @@
 #!/bin/bash
-# Build and deploy the website to the Worker "setlight".
+# Publish the website and offline download to Cloudflare Pages.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-node build.mjs
+fnm exec --using 24 pnpm build --site
 set -a
 . ~/.cloudflare/deltoral.env
 set +a
-CLOUDFLARE_API_TOKEN=$CLOUDFLARE_WORKERS_TOKEN WRANGLER_SEND_METRICS=false \
-  node_modules/.bin/wrangler deploy "$@"
+WRANGLER_SEND_METRICS=false fnm exec --using 24 pnpm exec wrangler pages deploy dist \
+  --project-name setlight --branch main "$@"

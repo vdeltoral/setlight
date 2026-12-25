@@ -5,9 +5,9 @@
 
 Setlight is a free, open source 3D lighting studio for portrait photographers. Move a softbox, change the lens or put a window in a wall. The camera view shows how each change affects the portrait.
 
-[Open the web studio](https://setlight.deltoralmedia.com/studio/) · [Get the standalone app](https://github.com/vdeltoral/setlight/blob/main/index.html) · [Read the studio guide](GUIDE.md)
+[Open the web studio](https://setlight.pages.dev/studio/) · [Get the standalone app](https://github.com/vdeltoral/setlight/blob/main/index.html) · [Read the studio guide](GUIDE.md)
 
-[![Warm & cool portrait with the softbox selected, its settings visible and a blue rim light behind the model](assets/studio.webp)](https://setlight.deltoralmedia.com/studio/#preset=warm)
+[![Warm & cool portrait with the softbox selected, its settings visible and a blue rim light behind the model](assets/studio.webp)](https://setlight.pages.dev/studio/#preset=warm)
 
 ## Run it on a computer
 

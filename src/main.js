@@ -597,9 +597,7 @@ function setStrip(tab) {
 const linkFor = async (s) => {
   // Keep local folder names out of shared links from the standalone app.
   const url =
-    location.protocol === "file:"
-      ? "https://setlight.deltoralmedia.com/studio/"
-      : location.href.split("#")[0];
+    location.protocol === "file:" ? "https://setlight.pages.dev/studio/" : location.href.split("#")[0];
   return url + "#s=" + (await encodeSetup(s));
 };
 async function copyLink() {
