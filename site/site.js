@@ -1,24 +1,73 @@
-// The hero is a set of renders with the key light at 21 angles. Blending the
-// two nearest gives a continuous move.
 const $ = (q, from = document) => from.querySelector(q);
-const hero = $("#hero"),
-  photo = $(".photo", hero),
-  canvas = $("canvas", hero),
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const menu = $(".menu"),
+  nav = $("#nav"),
+  header = $(".top");
+function closeMenu() {
+  menu.setAttribute("aria-expanded", "false");
+}
+menu.addEventListener("click", () => {
+  if (menu.getAttribute("aria-expanded") === "true") return closeMenu();
+  menu.setAttribute("aria-expanded", "true");
+  $("a", nav).focus({ preventScroll: true });
+});
+nav.addEventListener("click", closeMenu);
+document.addEventListener("click", (e) => {
+  if (!header.contains(e.target)) closeMenu();
+});
+header.addEventListener("focusout", (e) => {
+  if (!header.contains(e.relatedTarget)) closeMenu();
+});
+header.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
+    closeMenu();
+    menu.focus();
+  }
+});
+
+const gallery = $("#gallery"),
+  steps = $(".steps"),
+  [previous, next] = steps.children;
+function updateSteps() {
+  previous.disabled = gallery.scrollLeft <= 1;
+  next.disabled = gallery.scrollLeft >= gallery.scrollWidth - gallery.clientWidth - 1;
+}
+for (const caption of gallery.querySelectorAll("span")) {
+  caption.append($(".intro .primary svg").cloneNode(true));
+}
+for (const [index, button] of [previous, next].entries()) {
+  button.addEventListener("click", () => {
+    const gap = parseFloat(getComputedStyle(gallery).columnGap);
+    const stride = gallery.firstElementChild.getBoundingClientRect().width + gap;
+    const columns = Math.round(gallery.clientWidth / stride);
+    gallery.scrollBy({
+      left: (index ? 1 : -1) * columns * stride,
+      behavior: still.matches ? "instant" : "smooth",
+    });
+  });
+}
+steps.hidden = false;
+gallery.addEventListener("scroll", updateSteps);
+new ResizeObserver(updateSteps).observe(gallery);
+
+// Blend the two nearest of 21 pre-rendered key light angles.
+const closing = $("#light"),
+  photo = $(".photo", closing),
+  canvas = $("canvas", closing),
   ctx = canvas.getContext("2d", { alpha: false }),
   slider = $("#sweep"),
-  readout = $("output", hero),
-  tall = matchMedia("(max-width: 760px)"),
-  still = matchMedia("(prefers-reduced-motion: reduce)");
+  readout = $("output", closing),
+  tall = matchMedia("(max-width: 760px)");
 const count = 21,
   rest = 6;
 let frames = [],
-  at = rest,
-  sweep = 0;
+  at = rest;
 
 function show(value) {
   at = Math.min(count - 1, Math.max(0, value));
   const angle = Math.round(at * 12 - 120);
   slider.value = at;
+  slider.style.setProperty("--value", (at / (count - 1)) * 100 + "%");
   readout.textContent = angle ? Math.abs(angle) + "° " + (angle < 0 ? "left" : "right") : "Front";
   slider.setAttribute("aria-valuetext", readout.textContent);
   if (!frames.length) return;
@@ -47,38 +96,20 @@ async function load() {
   canvas.height = set[0].naturalHeight;
   show(at);
   canvas.hidden = false;
-  $(".sweep", hero).hidden = false;
+  $(".sweep", closing).hidden = false;
 }
-// Once, on arrival: the light swings around the model and settles.
-function arrive() {
-  if (still.matches || scrollY > innerHeight / 2) return;
-  const start = performance.now(),
-    from = rest,
-    far = 15;
-  const step = (now) => {
-    const t = Math.min(1, (now - start) / 2600);
-    const out = t < 0.42 ? 1 - (1 - t / 0.42) ** 3 : 1 - (1 - (1 - (t - 0.42) / 0.58) ** 4);
-    show(from + (far - from) * out);
-    if (t < 1) sweep = requestAnimationFrame(step);
-  };
-  sweep = requestAnimationFrame(step);
-}
-const stop = () => cancelAnimationFrame(sweep);
 slider.addEventListener("input", () => {
-  stop();
   show(+slider.value);
 });
 slider.addEventListener("keydown", (e) => {
   const move = { ArrowLeft: -0.5, ArrowDown: -0.5, ArrowRight: 0.5, ArrowUp: 0.5 }[e.key];
   if (!move) return;
   e.preventDefault();
-  stop();
   show(at + move);
 });
 let grab = null;
 photo.addEventListener("pointerdown", (e) => {
   if (e.button || !frames.length) return;
-  stop();
   grab = { x: e.clientX, at };
   photo.setPointerCapture(e.pointerId);
 });
@@ -88,18 +119,24 @@ photo.addEventListener("pointermove", (e) => {
 for (const type of ["pointerup", "pointercancel"]) photo.addEventListener(type, () => (grab = null));
 photo.addEventListener("dragstart", (e) => e.preventDefault());
 
-const ready = () =>
-  load().then(
-    () => arrive(),
-    () => {},
-  );
-if (document.readyState === "complete") ready();
-else addEventListener("load", ready, { once: true });
-tall.addEventListener("change", () => {
-  frames = [];
-  canvas.hidden = true;
-  load().catch(() => {});
-});
+const prepare = new IntersectionObserver(
+  ([entry]) => {
+    if (!entry.isIntersecting) return;
+    prepare.disconnect();
+    const request = () =>
+      load().catch(() => {
+        $(".sweep", closing).hidden = true;
+      });
+    request();
+    tall.addEventListener("change", () => {
+      frames = [];
+      canvas.hidden = true;
+      request();
+    });
+  },
+  { rootMargin: "200px" },
+);
+prepare.observe(closing);
 
 for (const wipe of document.querySelectorAll("[data-wipe]")) {
   const range = $("input", wipe);
@@ -113,3 +150,26 @@ stops.forEach((button, i) =>
     lens.forEach((img, j) => (img.hidden = i !== j));
   }),
 );
+
+const roomView = $(".space-view");
+for (const button of document.querySelectorAll("[data-space]")) {
+  button.addEventListener("click", () => {
+    for (const b of document.querySelectorAll("[data-space]")) b.setAttribute("aria-pressed", b === button);
+    const key = button.dataset.space;
+    roomView.href = "/studio/#room=" + key;
+    const name = button.firstElementChild.textContent;
+    $("img", roomView).src = "/img/room-" + key + ".webp";
+    $("img", roomView).alt = name + " · " + button.lastElementChild.textContent;
+    $(".button span", roomView).textContent = "Open " + name;
+  });
+}
+for (const button of document.querySelectorAll("[data-tone]")) {
+  button.addEventListener("click", () => {
+    for (const b of document.querySelectorAll("[data-tone]")) b.setAttribute("aria-pressed", b === button);
+    for (const a of document.querySelectorAll("[data-subject]")) {
+      const key = a.dataset.subject + "-" + button.dataset.tone;
+      $("img", a).src = "/img/model-" + key + ".webp";
+      a.href = "/studio/#model=" + key;
+    }
+  });
+}

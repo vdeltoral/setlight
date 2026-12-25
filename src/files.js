@@ -3,6 +3,11 @@ import {
   light,
   passive,
   presets,
+  faces,
+  builds,
+  styles,
+  outfits,
+  axes,
   poses,
   sensors,
   frames,
@@ -28,6 +33,7 @@ import {
   rad,
 } from "./setup.js";
 
+import { validateSpace, walls } from "./spaces.js";
 const limits = {
   boom: [-6, 6],
   x: [-140, 140],
@@ -52,6 +58,10 @@ const limits = {
   length: [2, 32],
 };
 const enums = {
+  face: Object.keys(faces),
+  build: Object.keys(builds),
+  hairstyle: Object.keys(styles),
+  outfit: Object.keys(outfits),
   sensor: Object.keys(sensors),
   frame: ["", ...Object.keys(frames)],
   pose: Object.keys(poses),
@@ -69,7 +79,9 @@ function parseObject(o, template) {
   const out = {};
   for (const key of Object.keys(template)) {
     const v =
-      o[key] === undefined && ["height", "aim", "beam", "focus", "mono"].includes(key)
+      o[key] === undefined &&
+      (["height", "aim", "beam", "focus", "mono", "face", "build", "hairstyle", "outfit"].includes(key) ||
+        (template.type === "paper" && ["x", "y", "z", "yaw", "visible"].includes(key)))
         ? template[key]
         : o[key];
     if (key === "aim") {
@@ -105,6 +117,7 @@ export function loadSetup(text) {
   );
   check(Number.isSafeInteger(data.next) && data.next >= 1 && data.next < 1e9);
   const s = setup(data.preset);
+  s.room = validateSpace(data.room);
   s.next = data.next;
   s.title = data.title || s.title;
   for (const key of ["model", "paper", "camera"]) {
@@ -200,9 +213,13 @@ export function sheet(s, photo) {
     photo.height * fit,
   );
   const devices = [s.camera, s.model, ...s.gear];
-  const xs = devices.map((o) => o.x),
-    zs = devices.map((o) => o.z);
-  const w = Math.max(s.paper.width / 2, ...xs.map(Math.abs)) + 2;
+  const ends = (p, r, width) => [-1, 1].map((sign) => p.clone().addScaledVector(r, (sign * width) / 2));
+  const paper = s.paper.visible ? ends(at(s.paper), axes(s.paper).right, s.paper.width) : [];
+  const panels = walls(s.room);
+  const pts = [...devices, ...paper, ...panels.flatMap((w) => ends(w.center, w.right, w.width))];
+  const xs = pts.map((o) => o.x),
+    zs = pts.map((o) => o.z);
+  const w = Math.max(3, ...xs.map(Math.abs)) + 2;
   const zmin = Math.min(0, ...zs) - 2,
     zmax = Math.max(10, ...zs) + 2;
   const k = Math.min(470 / w, 810 / (zmax - zmin)),
@@ -211,8 +228,28 @@ export function sheet(s, photo) {
   const step = k > 20 ? 1 : 5;
   for (let i = -Math.floor(w); i <= w; i += step) line(x(i), z(zmin), x(i), z(zmax), "#eef0f2");
   for (let i = Math.ceil(zmin); i <= zmax; i += step) line(x(-w), z(i), x(w), z(i), "#eef0f2");
-  line(x(-s.paper.width / 2), z(0), x(s.paper.width / 2), z(0), "#54565a", 10);
-  text("Backdrop  " + s.paper.color.toUpperCase(), x(0) - 134, z(0) - 18, 22);
+  const stroke = ([a, b], color, width) => line(x(a.x), z(a.z), x(b.x), z(b.z), color, width);
+  for (const panel of panels) {
+    stroke(ends(panel.center, panel.right, panel.width), "#81848a", 5);
+    for (const hole of panel.holes)
+      stroke(ends(hole.position, panel.right, hole.width), hole.kind === "door" ? "#b97b41" : "#51afec", 9);
+  }
+  if (s.room)
+    text(
+      [s.room.width, s.room.length, s.room.height].map((v) => +v.toFixed(2)).join(" × ") + " ft",
+      850,
+      150,
+      24,
+    );
+  if (paper.length) {
+    stroke(paper, "#54565a", 10);
+    text(
+      "Backdrop  " + s.paper.color.toUpperCase(),
+      Math.max(810, Math.min(1550, x(s.paper.x) - 134)),
+      z(s.paper.z) - 18,
+      22,
+    );
+  }
   devices.forEach((o, i) => {
     const a = x(o.x),
       b = z(o.z);

@@ -9,7 +9,19 @@ import { pathToFileURL } from "node:url";
 
 // Each section starts from a fresh browser. With no argument, run them all, a
 // few at a time. Motion is timed, so it runs once the others have finished.
-const names = ["exposure", "aim", "studio", "scene", "files", "capture", "links", "layout", "motion"];
+const names = [
+  "exposure",
+  "aim",
+  "studio",
+  "scene",
+  "files",
+  "capture",
+  "links",
+  "layout",
+  "landing",
+  "rooms",
+  "motion",
+];
 const section = process.argv[2];
 if (!section) {
   const run = (name) =>
@@ -581,6 +593,161 @@ async function links() {
   console.log("Shared links, preset links, invalid links and graphics recovery passed");
 }
 const sections = {
+  async landing() {
+    await page.route("http://setlight.test/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      return route.fulfill({ path: "dist" + (path.endsWith("/") ? path + "index.html" : path) });
+    });
+    await page.goto("http://setlight.test/");
+    const ready = () => el('.live #portrait[aria-busy="false"]').waitFor();
+    await ready();
+    assert.equal(await el("#gallery a").count(), 14);
+    assert.equal(await el(".github").getAttribute("href"), "https://github.com/vdeltoral/setlight");
+    const download = page.waitForEvent("download");
+    await click(".intro a[download]");
+    assert.equal((await download).suggestedFilename(), "Setlight.html");
+    await click('[data-space="home"]');
+    assert.equal(await el(".space-view").getAttribute("href"), "/studio/#room=home");
+    await btn("White");
+    assert.equal(await el('[data-subject="bob"]').getAttribute("href"), "/studio/#model=bob-white");
+    const initial = await el("#open-setup").getAttribute("href");
+    assert.match(initial, /^\/studio\/#s=/);
+    await btn("Top");
+    await btn("Composition grid");
+    assert.ok(await el("#portrait svg").isVisible());
+    await btn("Perspective");
+    await drag("#portrait", 48, 0);
+    assert.ok(Number(await el("#angle").inputValue()) > -82);
+    await click("[data-light=rim]");
+    await el("#power").press("ArrowRight");
+    assert.equal(await el("#power").inputValue(), "66");
+    await btn("Rim light power");
+    assert.equal(await el("[data-light=rim] span").textContent(), "Off");
+    await btn("Reset lighting");
+    assert.equal(await el("#angle").inputValue(), "-82");
+    assert.equal(await el("#power").inputValue(), "85");
+
+    for (const width of [1280, 980, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await redraw();
+      const overflow = await page.evaluate(() =>
+        [...document.querySelectorAll("html, .preview, .preview button, .inspector, .sliders, .top .wrap")]
+          .filter((n) => n.scrollWidth > n.clientWidth + 1)
+          .map((n) => n.outerHTML.slice(0, 80)),
+      );
+      assert.deepEqual(overflow, [], width + "px");
+    }
+    await btn("Menu");
+    await press("Escape");
+    assert.ok(await el("#nav").isHidden());
+    await btn("Menu");
+    await click("#nav a[href='#presets']");
+    await btn("Next presets");
+    await el('button[aria-label="Previous presets"]:enabled').waitFor();
+    await btn("Previous presets");
+    await btn("f/16");
+    assert.ok(await el("[data-lens] img:last-child").isVisible());
+    await el("[data-wipe] input").press("End");
+    assert.equal(await el("[data-wipe]").evaluate((n) => n.style.getPropertyValue("--at")), "100%");
+    await el("#light").scrollIntoViewIfNeeded();
+    await el("#sweep").waitFor();
+    await el("#sweep").press("ArrowRight");
+    assert.equal(await el(".sweep output").textContent(), "42° left");
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await el("#studio").scrollIntoViewIfNeeded();
+    await el("#power").press("ArrowLeft");
+    await el("#kelvin").press("ArrowRight");
+    await ready();
+    await click("#open-setup");
+    await el("body.ready").waitFor();
+    await page.waitForFunction(() => location.hash === "");
+    assert.equal(await el("#title").inputValue(), "Two-light portrait");
+    assert.equal(await role("spinbutton", "Output").inputValue(), "84");
+    assert.equal(await role("spinbutton", "Temperature").inputValue(), "3700");
+    assert.equal(await read(), null, "Previewing a setup must not write to the autosave");
+    console.log("Landing page, responsive controls and handoff to the studio passed");
+  },
+  async rooms() {
+    await press("?");
+    await btn("About Setlight");
+    assert.match(await el(".license-text").textContent(), /GNU GENERAL PUBLIC LICENSE/);
+    await btn("Close");
+    await btn("My Studio");
+    await choose("Studio preset", "Chicago loft");
+    assert.equal((await read()).paper.visible, false);
+    const lit = await pixels();
+    await number("Daylight", 0);
+    const unlit = await pixels();
+    assert.ok(lit[0] > unlit[0] + 8);
+    await number("Daylight", 60);
+    await number("Room length", 34);
+    await number("Room width", 24);
+    await number("Room height", 14);
+    await btn("Left");
+    await choose("Wall material", "Beige");
+    await choose("Opening", "Closed door");
+    await click(".wall-bays button:nth-child(2)");
+    await choose("Opening", "Small window");
+    await choose("Window height", "High");
+    await el("#fields").getByRole("button", { name: "Backdrop", exact: true }).click();
+    await select("paper");
+    await btn("Transform");
+    await number("X position", 1);
+    await number("Z position", 2);
+    await number("Pan", 12);
+    await btn("My Studio");
+    await btn("Save studio");
+    await page.getByLabel("Studio name").fill("My loft");
+    await page.locator("#dialog form button").click();
+    await choose("Studio preset", "Blackout studio");
+    await page.reload();
+    await el("body.ready").waitFor();
+    await btn("My Studio");
+    await btn("My loft");
+    const restored = await read();
+    assert.equal(restored.room.length, 34);
+    assert.equal(restored.room.width, 24);
+    assert.equal(restored.room.height, 14);
+    assert.equal(restored.room.walls.left.paint, "beige");
+    assert.deepEqual(restored.room.walls.left.slots.slice(0, 2), ["door", "small"]);
+    assert.equal(restored.room.walls.left.levels[1], "high");
+    assert.equal(restored.paper.yaw, 12);
+    assert.equal(restored.paper.x, 1);
+    assert.equal(restored.paper.z, 2);
+    await select("model");
+    await choose("Face", "Heart");
+    await choose("Hairstyle", "Curls");
+    await choose("Body type", "Full");
+    await choose("Outfit", "Turtleneck");
+    await click("[data-key=rembrandt]");
+    const after = await read();
+    assert.deepEqual(after.room, restored.room);
+    assert.equal(after.model.hairstyle, "curly");
+    assert.equal(after.model.build, "full");
+    assert.equal(after.model.face, "heart");
+    assert.equal(after.model.outfit, "roll");
+    await stable();
+    await btn("My Studio");
+    for (const width of [1280, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      await redraw();
+      assert.ok(
+        await el("#fields").evaluate((el) => el.clientWidth >= el.scrollWidth - 1),
+        "Room inspector " + width,
+      );
+    }
+    await page.goto(locationOf("#room=loft"));
+    await el("#fields [aria-label='Room height']").waitFor();
+    assert.equal(await role("spinbutton", "Room height").inputValue(), "16");
+    await page.goto(locationOf("#model=short-white"));
+    await el("button.picker[aria-label='Hairstyle, Short crop']").waitFor();
+    assert.deepEqual(await read(), after);
+    function locationOf(hash) {
+      return pathToFileURL(resolve("index.html")).href + hash;
+    }
+    console.log("Room editor, window light, backdrop, local library and model controls passed");
+  },
   motion: lightingMotion,
   aim: aimControls,
   studio: studioInteractions,
@@ -779,8 +946,10 @@ const sections = {
 };
 try {
   mkdirSync("tests/.cache", { recursive: true });
-  await page.goto(pathToFileURL(resolve("index.html")).href);
-  await el("body.ready").waitFor();
+  if (section !== "landing") {
+    await page.goto(pathToFileURL(resolve("index.html")).href);
+    await el("body.ready").waitFor();
+  }
   await sections[section]();
   assert.deepEqual(errors, []);
 } finally {

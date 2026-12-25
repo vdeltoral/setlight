@@ -3,107 +3,288 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Setlight: a portrait lighting studio in the browser</title>
+    <title>Setlight · Free 3D portrait lighting studio</title>
     <meta
       name="description"
-      content="A virtual portrait studio in the browser. Place lights, set the camera and see the photograph update."
+      content="Plan portrait lighting in a free 3D studio. Set room dimensions, place windows and adjust the lights. Run Setlight in the browser or download it for offline use."
     />
-    <meta name="theme-color" content="#161719" />
+    <meta name="theme-color" content="#101113" />
     <link rel="canonical" href="https://setlight.deltoralmedia.com/" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Setlight" />
     <meta
       property="og:description"
-      content="A virtual portrait studio in the browser. Place lights, set the camera and see the photograph update."
+      content="Plan portrait lighting in a free 3D studio. Set room dimensions, place windows and adjust the lights. Run Setlight in the browser or download it for offline use."
     />
     <meta property="og:url" content="https://setlight.deltoralmedia.com/" />
     <meta property="og:image" content="https://setlight.deltoralmedia.com/social.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="A portrait lit from the left in the Setlight studio" />
+    <meta
+      property="og:image:alt"
+      content="The Setlight studio beside a portrait lit with warm and blue light"
+    />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/site.css" />
+    <link rel="preload" as="image" href="/img/backdrop.webp" />
+    <script src="/preview.js" type="module"></script>
     <script src="/site.js" type="module"></script>
   </head>
   <body>
     <header class="top">
-      <a class="brand" href="/" aria-label="Setlight home"
-        ><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-          <path d="M3 9A15 15 0 0 1 16 1h3l-5 8Z" id="blade" />
-          <use href="#blade" transform="rotate(60 16 16)" />
-          <use href="#blade" transform="rotate(120 16 16)" />
-          <use href="#blade" transform="rotate(180 16 16)" />
-          <use href="#blade" transform="rotate(240 16 16)" />
-          <use href="#blade" transform="rotate(300 16 16)" /></svg
-        ><span>Setlight</span></a
-      >
-      <nav aria-label="Page">
-        <a href="#presets">Presets</a>
-        <a href="#camera">Camera</a>
-        <a href="#gear">Gear</a>
-      </nav>
-      <a class="button" href="/studio/">Open studio</a>
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Setlight home">
+          <svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true">
+            <g id="aperture">
+              <path d="M3 9A15 15 0 0 1 16 1h3l-5 8Z" id="blade" />
+              <use href="#blade" transform="rotate(60 16 16)" />
+              <use href="#blade" transform="rotate(120 16 16)" />
+              <use href="#blade" transform="rotate(180 16 16)" />
+              <use href="#blade" transform="rotate(240 16 16)" />
+              <use href="#blade" transform="rotate(300 16 16)" />
+            </g>
+          </svg>
+          Setlight
+        </a>
+        <nav id="nav" aria-label="Page">
+          <a href="#spaces">My Studio</a>
+          <a href="#models">Models</a>
+          <a href="#presets">Presets</a>
+          <a href="#camera">Camera</a>
+          <a href="#gear">Gear</a>
+        </nav>
+        <a class="github" href="https://github.com/vdeltoral/setlight" aria-label="Setlight on GitHub">
+          <svg width="23" height="23" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path
+              fill-rule="evenodd"
+              d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
+            />
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a class="button primary" href="/studio/"
+          >Open studio
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path id="arrow" d="M5 19 19 5M6 5h13v13" />
+          </svg>
+        </a>
+        <button type="button" class="menu" aria-expanded="false" aria-controls="nav" aria-label="Menu">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18" /></svg>
+        </button>
+      </div>
     </header>
     <main>
-      <section class="hero" id="hero">
-        <div class="photo">
-          <picture>
-            <source media="(max-width: 760px)" srcset="/img/hero/tall-06.webp" width="900" height="1400" />
-            <img
-              src="/img/hero/wide-06.webp"
-              width="1920"
-              height="1200"
-              alt="A studio portrait with the key light on the left"
-              fetchpriority="high"
-            />
-          </picture>
-          <canvas aria-hidden="true" hidden></canvas>
-        </div>
+      <section class="hero">
         <div class="intro">
-          <h1>See the light before the shoot</h1>
+          <h1>See the light before the shoot.</h1>
           <p>
-            Setlight is a virtual portrait studio in the browser. Place lights, flags and reflectors around a
-            model, and the photograph updates with every move.
+            Plan portrait lighting in a free 3D studio. Move a light and watch the shadows change in real
+            time.
           </p>
-          <a class="button primary large" href="/studio/">Open studio</a>
+          <div class="actions">
+            <a class="button primary large" href="/studio/"
+              >Open studio
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#arrow" /></svg>
+            </a>
+            <a class="button large" href="/Setlight.html" download="Setlight.html">
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
+              </svg>
+              Download free
+            </a>
+          </div>
         </div>
-        <div class="sweep" hidden>
-          <label for="sweep">Key light</label>
-          <input type="range" id="sweep" min="0" max="20" step="0.01" value="6" />
-          <output for="sweep">48° left</output>
+
+        <div class="preview" id="studio" role="group" aria-label="Studio preview" inert>
+          <div class="pane">
+            <div class="bar">
+              <span data-icon="room">Studio</span>
+              <div class="segment" role="group" aria-label="Studio view" data-view>
+                <button type="button" aria-pressed="true"><span>Perspective</span><span>3D</span></button>
+                <button type="button" aria-pressed="false">Top</button>
+              </div>
+            </div>
+            <div
+              class="view"
+              id="set"
+              role="img"
+              aria-label="An octabox and a stripbox aimed at a model in the 3D studio"
+            >
+              <img src="/img/set.webp" alt="" fetchpriority="high" />
+              <div id="room" aria-hidden="true"><canvas></canvas><svg></svg></div>
+            </div>
+          </div>
+          <div class="pane">
+            <div class="bar">
+              <span data-icon="camera">Camera</span>
+              <span class="settings">85 mm &nbsp; f/4</span>
+              <button
+                type="button"
+                data-icon="grid"
+                aria-label="Composition grid"
+                aria-pressed="false"
+              ></button>
+            </div>
+            <div class="view" id="portrait" role="img" aria-label="Camera preview of the two-light portrait">
+              <img src="/img/portrait.webp" alt="" fetchpriority="high" />
+              <canvas aria-hidden="true"></canvas>
+              <svg viewBox="0 0 3 3" preserveAspectRatio="none" aria-hidden="true" hidden>
+                <path d="M0 1h3M0 2h3M1 0v3M2 0v3" vector-effect="non-scaling-stroke" />
+              </svg>
+            </div>
+          </div>
+          <div class="lights">
+            <div class="bar">
+              <span data-icon="scene">Lights</span>
+              <button type="button" data-icon="reset" aria-label="Reset lighting">Reset</button>
+            </div>
+            <div class="inspector">
+              <div class="sources" role="group" aria-label="Lights">
+                <div>
+                  <button type="button" data-icon="light" aria-pressed="true" data-light="key">
+                    Key light <span>85%</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-icon="power"
+                    aria-label="Key light power"
+                    aria-pressed="true"
+                  ></button>
+                </div>
+                <div>
+                  <button type="button" data-icon="light" aria-pressed="false" data-light="rim">
+                    Rim light <span>65%</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-icon="power"
+                    aria-label="Rim light power"
+                    aria-pressed="true"
+                  ></button>
+                </div>
+              </div>
+              <div class="sliders" role="group" aria-label="Key light">
+                <div>
+                  <label for="angle">Angle</label> <output for="angle" aria-hidden="true">82° left</output>
+                  <input type="range" id="angle" min="-120" max="120" value="-82" />
+                </div>
+                <div>
+                  <label for="power">Output</label> <output for="power" aria-hidden="true">85%</output>
+                  <input type="range" id="power" min="0" max="100" value="85" />
+                </div>
+                <div>
+                  <label for="kelvin">Temperature</label>
+                  <output for="kelvin" aria-hidden="true">3600 K</output>
+                  <input type="range" id="kelvin" min="2000" max="10000" step="100" value="3600" />
+                </div>
+              </div>
+              <a href="/studio/#preset=warm" class="button" id="open-setup"
+                >Edit in studio
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#arrow" /></svg>
+              </a>
+            </div>
+          </div>
         </div>
       </section>
 
-      <section class="wide">
-        <div class="head">
-          <h2>The set and the photograph, side by side</h2>
+      <section class="wrap section spaces" id="spaces">
+        <div class="copy">
+          <h2>My Studio</h2>
           <p>
-            Drag a light on the left and its shadow moves on the right. The set shows the height of each light
-            and its distance from the face. The camera view shows what a real one would record, including soft
-            shadow edges and the light that bounces off the floor.
+            Set the room dimensions and wall colors. Add a window for daylight or a closed door. Save the room
+            to use with any lighting setup.
           </p>
+          <div class="room-options" role="group" aria-label="Studio presets">
+            <button type="button" data-space="loft" aria-pressed="true">
+              <span>Chicago loft</span><span>30 × 40 × 16 ft</span>
+            </button>
+            <button type="button" data-space="home" aria-pressed="false">
+              <span>Home studio</span><span>12 × 18 × 9 ft</span>
+            </button>
+            <button type="button" data-space="white" aria-pressed="false">
+              <span>White studio</span><span>20 × 26 × 12 ft</span>
+            </button>
+            <button type="button" data-space="black" aria-pressed="false">
+              <span>Blackout studio</span><span>22 × 30 × 14 ft</span>
+            </button>
+          </div>
         </div>
-        <a class="screen" href="/studio/#preset=window">
+        <a class="space-view" href="/studio/#room=loft">
           <img
-            src="/img/studio.webp"
-            width="2880"
-            height="1800"
             loading="lazy"
-            decoding="async"
-            alt="The Setlight studio with a window blind projection: the 3D set, the camera view, and the settings for the key light"
+            src="/img/room-loft.webp"
+            width="1440"
+            height="1100"
+            alt="Loft with tall windows along two walls"
           />
+          <span class="button"
+            ><span>Open Chicago loft</span
+            ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#arrow" /></svg
+          ></span>
         </a>
       </section>
 
-      <section class="wide" id="presets">
+      <section class="wrap section" id="models">
         <div class="head">
-          <h2>Fourteen setups to start from</h2>
-          <p>Each one opens in the studio with its lights in place, and every light can be moved.</p>
+          <div>
+            <h2>Light different faces</h2>
+            <p>
+              Choose a face, body type, skin tone and hairstyle. Compare black and white clothing under the
+              same lights.
+            </p>
+          </div>
+          <div class="segment wardrobe" role="group" aria-label="Clothing color">
+            <button type="button" data-tone="black" aria-pressed="true">Black</button>
+            <button type="button" data-tone="white" aria-pressed="false">White</button>
+          </div>
         </div>
-        <ul class="contact">
+        <div class="subjects">
+          <a href="/studio/#model=curls-black" data-subject="curls"
+            ><img
+              loading="lazy"
+              src="/img/model-curls-black.webp"
+              alt="Curls and a crew neck against a warm brown backdrop"
+              width="720"
+              height="1080"
+          /></a>
+          <a href="/studio/#model=short-black" data-subject="short"
+            ><img
+              loading="lazy"
+              src="/img/model-short-black.webp"
+              alt="Short hair and a turtleneck against a blue backdrop"
+              width="720"
+              height="1080"
+          /></a>
+          <a href="/studio/#model=bob-black" data-subject="bob"
+            ><img
+              loading="lazy"
+              src="/img/model-bob-black.webp"
+              alt="A bob and a sleeveless top against a gray backdrop"
+              width="720"
+              height="1080"
+          /></a>
+        </div>
+      </section>
+
+      <section class="wrap section" id="presets">
+        <div class="head">
+          <div>
+            <h2>14 lighting presets</h2>
+            <p>Each preset opens in the studio with the lights in place. Adjust any light or add another.</p>
+          </div>
+          <div class="steps" hidden>
+            <button type="button" aria-label="Previous presets" aria-controls="gallery" disabled>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+            </button>
+            <button type="button" aria-label="Next presets" aria-controls="gallery">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+            </button>
+          </div>
+        </div>
+        <ul class="contact" id="gallery">
           <li>
             <a href="/studio/#preset=soft">
               <img
@@ -289,7 +470,7 @@
         </ul>
       </section>
 
-      <section class="split" id="camera">
+      <section class="wrap section split" id="camera">
         <div class="wipe" data-wipe>
           <img src="/img/exposure-0.webp" width="800" height="1000" loading="lazy" alt="Butterfly lighting" />
           <img
@@ -311,10 +492,10 @@
           <i aria-hidden="true"></i>
         </div>
         <div class="copy">
-          <h2>Read the exposure on the face</h2>
+          <h2>Check exposure on the face</h2>
           <p>
-            False color shows which parts of the picture are clipped and which sit at middle gray. There is
-            also a histogram, a clipping warning and a meter reading for each light in stops.
+            False color maps the tones in a portrait from black to clipped highlights. Check the histogram,
+            turn on clipping warnings or compare meter readings for each light in stops.
           </p>
           <ul class="legend">
             <li><i class="c1"></i>Black</li>
@@ -327,7 +508,7 @@
         </div>
       </section>
 
-      <section class="split flip">
+      <section class="wrap section split flip">
         <div class="lens" data-lens>
           <img
             src="/img/aperture-1.2.webp"
@@ -346,10 +527,10 @@
           />
         </div>
         <div class="copy">
-          <h2>Choose the lens and aperture</h2>
+          <h2>Preview depth of field</h2>
           <p>
-            Focal lengths run from 12 to 200 mm on six sensor sizes. Background blur is worked out from the
-            lens, the aperture and the distances. Focus can follow the eyes or stay where it is set.
+            Try lenses from 12 to 200 mm on six sensor sizes. Background blur changes with focal length,
+            aperture and distance. Track the eyes or set focus manually.
           </p>
           <div class="segment" role="group" aria-label="Aperture" data-aperture>
             <button type="button" aria-pressed="true">f/1.2</button>
@@ -358,24 +539,26 @@
         </div>
       </section>
 
-      <section class="wide shots">
+      <section class="wrap section shots">
         <div class="head">
-          <h2>Keep each version</h2>
+          <h2>Compare shots</h2>
           <p>
-            Save a shot before trying something else. Any shot can be compared against the live photograph
-            with a divider, or restored with all of its settings.
+            Save a shot with all its settings. Drag a divider across the live portrait to compare it with a
+            saved shot, or restore the entire setup.
           </p>
         </div>
-        <img
-          src="/img/shots.webp"
-          width="1400"
-          height="248"
-          loading="lazy"
-          alt="Four saved shots of one portrait with different output, size and color temperature"
-        />
+        <div class="saved">
+          <img
+            src="/img/shots.webp"
+            width="1400"
+            height="248"
+            loading="lazy"
+            alt="Four saved shots of one portrait with different output, size and color temperature"
+          />
+        </div>
       </section>
 
-      <section class="split sheet">
+      <section class="wrap section split sheet">
         <div class="paper">
           <img
             src="/img/sheet.webp"
@@ -386,21 +569,31 @@
           />
         </div>
         <div class="copy">
-          <h2>Take the plan to the set</h2>
+          <h2>Print a setup sheet</h2>
           <p>
-            The setup sheet prints the photograph beside a floor plan, with the position and power of every
-            light. A shared link opens the same setup in another browser.
+            The sheet pairs the portrait with a floor plan and lists the position and power of each light.
+            Share a link to open the same setup in another browser.
           </p>
         </div>
       </section>
 
-      <section class="wide" id="gear">
+      <section class="wrap section" id="gear">
         <div class="head">
-          <h2>Gear in the studio</h2>
+          <h2>Studio gear</h2>
           <p>
-            Output is an estimate based on typical fixtures, so exposure still needs a meter or a test shot on
-            the day.
+            Check the height and distance of each light in the studio. The camera shows soft shadows and light
+            bouncing off the floor.
           </p>
+          <a class="screen" href="/studio/#preset=window">
+            <img
+              src="/img/studio.webp"
+              width="2880"
+              height="1800"
+              loading="lazy"
+              decoding="async"
+              alt="Open the Window blinds setup in the full Setlight studio"
+            />
+          </a>
         </div>
         <dl class="gear">
           <div>
@@ -432,28 +625,52 @@
             <dd>Photograph, setup sheet, link and editable setup file</dd>
           </div>
         </dl>
+        <p class="estimate">
+          Setlight estimates output from typical fixtures. Confirm exposure on set with a meter or a test
+          shot.
+        </p>
       </section>
 
-      <section class="end">
-        <h2>Set up the first light</h2>
-        <p>
-          No account or install. Setups stay in the browser, and the studio opens offline after the first
-          visit.
-        </p>
-        <a class="button primary large" href="/studio/">Open studio</a>
+      <section class="end" id="light">
+        <div class="photo">
+          <picture>
+            <source media="(max-width: 760px)" srcset="/img/hero/tall-06.webp" width="900" height="1400" />
+            <img
+              src="/img/hero/wide-06.webp"
+              width="1920"
+              height="1200"
+              alt="Portrait with a movable key light"
+              loading="lazy"
+            />
+          </picture>
+          <canvas aria-hidden="true" hidden></canvas>
+        </div>
+        <div class="wrap">
+          <div class="end-copy">
+            <h2>Set up the first light</h2>
+            <p>
+              Setlight is free and open source. Save studios and lighting setups locally. Open the studio in a
+              browser or download a single HTML file for offline use.
+            </p>
+            <a class="button primary large" href="/studio/"
+              >Open studio
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#arrow" /></svg>
+            </a>
+            <div class="sweep" hidden>
+              <label for="sweep">Key light</label>
+              <input type="range" id="sweep" min="0" max="20" step="0.01" value="6" />
+              <output for="sweep">48° left</output>
+            </div>
+          </div>
+        </div>
       </section>
     </main>
-    <footer>
-      <span class="brand"
-        ><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
-          <use href="#blade" transform="rotate(0 16 16)" />
-          <use href="#blade" transform="rotate(60 16 16)" />
-          <use href="#blade" transform="rotate(120 16 16)" />
-          <use href="#blade" transform="rotate(180 16 16)" />
-          <use href="#blade" transform="rotate(240 16 16)" />
-          <use href="#blade" transform="rotate(300 16 16)" /></svg
-        ><span>Setlight</span></span
-      >
+    <footer class="wrap">
+      <a class="brand" href="/" aria-label="Setlight home">
+        <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><use href="#aperture" /></svg>
+        Setlight
+      </a>
+      <a href="https://github.com/vdeltoral/setlight">GitHub</a>
       <a href="/licenses.txt">Licenses</a>
     </footer>
   </body>

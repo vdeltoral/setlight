@@ -23,28 +23,37 @@ const common = {
   target: ["es2022", "chrome111", "safari16.4", "firefox113"],
   legalComments: "none",
 };
-const notice = () => "/*" + readFileSync("node_modules/three/LICENSE", "utf8") + "*/\n";
+const license = () =>
+  [
+    "Setlight · Copyright © 2026 Vincent Del Toral",
+    "Free software under the GNU General Public License, version 3 only. No warranty.",
+    "Source code: https://github.com/vdeltoral/setlight",
+    "MakeHuman base mesh · CC0",
+    "Three.js · MIT license",
+    readFileSync("node_modules/three/LICENSE", "utf8"),
+    readFileSync("LICENSE", "utf8"),
+  ].join("\n\n");
 const page = () =>
-  readFileSync("src/page.html", "utf8").replace("/*css*/", () => readFileSync("src/style.css", "utf8"));
+  readFileSync("src/page.html", "utf8")
+    .replace("/*css*/", () => readFileSync("src/style.css", "utf8"))
+    .replace("<!--licenses-->", () => license().replaceAll("&", "&amp;").replaceAll("<", "&lt;"));
 
 async function offline() {
   const {
     outputFiles: [script],
   } = await build({ ...common, format: "iife", loader: { ".bin": "binary" } });
-  writeFileSync(
-    "index.html",
-    page()
-      .replace("<!--head-->", "")
-      .replace("/*js*/", () => notice() + script.text.replaceAll("</script", "<\\/script")),
-  );
+  return page()
+    .replace("<!--head-->", "")
+    .replace("/*js*/", () => script.text.replaceAll("</script", "<\\/script"));
 }
 const hash = (data) => createHash("sha256").update(data).digest("hex").slice(0, 10);
 async function site() {
   rmSync("dist", { recursive: true, force: true });
   mkdirSync("dist/studio", { recursive: true });
-  cpSync("site", "dist", { recursive: true });
+  cpSync("site", "dist", { recursive: true, filter: (path) => !path.endsWith(".webp.json") });
   const { outputFiles, metafile } = await build({
     ...common,
+    entryPoints: ["src/boot.js", "src/preview.js"],
     format: "esm",
     splitting: true,
     metafile: true,
@@ -53,13 +62,21 @@ async function site() {
     entryNames: "[name]-[hash]",
     chunkNames: "[name]-[hash]",
     assetNames: "[name]-[hash]",
-    banner: { js: "/* Three.js, MIT license: /licenses.txt */" },
+    banner: { js: "/* Setlight GPL-3.0-only · Three.js MIT · /licenses.txt */" },
     loader: { ".bin": "file" },
   });
   mkdirSync("dist/assets", { recursive: true });
   for (const { path, contents } of outputFiles) writeFileSync(path, contents);
-  writeFileSync("dist/licenses.txt", "three.js\n\n" + readFileSync("node_modules/three/LICENSE", "utf8"));
-  const names = Object.keys(metafile.outputs).map((f) => "/" + f.replace(/^dist\//, ""));
+  writeFileSync(
+    "dist/licenses.txt",
+    license() + "\n\nArchivo\n" + readFileSync("site/fonts/LICENSE.txt", "utf8"),
+  );
+  // Both entry points share Three.js and the mesh. The landing page itself
+  // stays outside the studio's preloads and offline cache.
+  const assets = Object.keys(metafile.outputs).map((f) => "/" + f.replace(/^dist\//, ""));
+  const preview = assets.find((n) => n.includes("/preview-"));
+  const names = assets.filter((n) => n !== preview);
+  writeFileSync("dist/index.html", readFileSync("site/index.html", "utf8").replace("/preview.js", preview));
   const boot = names.find((n) => n.includes("/boot-")),
     figure = names.find((n) => n.endsWith(".bin")),
     scripts = names.filter((n) => n.endsWith(".js") && n !== boot);
@@ -89,7 +106,11 @@ async function site() {
   );
 }
 const args = process.argv.slice(2);
-const run = () => Promise.all([args.includes("--site") || offline(), args.includes("--offline") || site()]);
+async function run() {
+  const [standalone] = await Promise.all([offline(), args.includes("--offline") || site()]);
+  if (!args.includes("--site")) writeFileSync("index.html", standalone);
+  if (!args.includes("--offline")) writeFileSync("dist/Setlight.html", standalone);
+}
 await run();
 
 if (args.includes("--serve")) {

@@ -124,7 +124,7 @@ export class StudioTools {
   }
   show() {
     const o = this.selected();
-    if (!o || o.type === "paper") return;
+    if (!o || o.visible === false) return;
     this.openFor = o.id;
     this.room.dirty();
   }
@@ -136,7 +136,12 @@ export class StudioTools {
   }
   refresh() {
     const o = this.selected();
-    if (!o || o.type === "paper" || (o.type !== "light" && o.enabled === false)) {
+    if (
+      this.api.editingRoom?.() ||
+      !o ||
+      o.visible === false ||
+      (o.type !== "light" && o.enabled === false)
+    ) {
       this.rotation.hidden = true;
       this.hide();
       return;
@@ -144,7 +149,7 @@ export class StudioTools {
     this.rotation.hidden = false;
     for (const { key, cell, title, ring } of this.dials) {
       cell.hidden =
-        (o.type === "model" && key !== "yaw") ||
+        (["paper", "model"].includes(o.type) && key !== "yaw") ||
         (key === "lens" && o.type !== "camera") ||
         (key === "beam" && (o.type !== "light" || !beamAngle(o)));
       if (cell.hidden) continue;

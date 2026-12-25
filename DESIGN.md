@@ -204,7 +204,7 @@ Keep panel edges square. Round fields (5px) and buttons (6px). Joined toolbar bu
 
 ## Landing page
 
-The landing page at `/` uses the same graphite and amber with Archivo, set wide for headings and at normal width for text. Every picture comes from the studio's renderer. The hero blends 21 renders so its key light can be moved, and that sweep is the only entrance motion.
+The landing page at `/` uses the same graphite and amber with Archivo, set wide for headings and at normal width for text. An image of an empty studio frames the live two-light preview. Setlight renders both the studio and the portrait. The key light moves once on entry unless the visitor prefers reduced motion. The views stay side by side, with the lighting controls below them at 960px and narrower. The closing portrait blends 21 renders as the visitor moves the key light.
 
 ## Do's and Don'ts
 

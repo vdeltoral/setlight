@@ -14,6 +14,7 @@ import {
   picker,
   pop,
 } from "./ui.js";
+import { studioControls } from "./space-inspector.js";
 import { icon } from "./icons.js";
 import { dial } from "./dial.js";
 import { meteredEV } from "./light.js";
@@ -34,6 +35,12 @@ import {
   light,
   setup,
   roleNames,
+  faces,
+  builds,
+  styles,
+  outfits,
+  paperGap,
+  axes,
   mods,
   dimensions,
   beamAngle,
@@ -145,7 +152,7 @@ function colors(api, o, key, title, inline = false) {
               dismiss();
               api.edit(() => (o[key] = hex));
             },
-            title + " " + hex,
+            title + " " + (key === "suit" ? ({ "#f6f4ef": "white", "#18171d": "black" }[hex] ?? hex) : hex),
           ),
           o[key] === hex,
         ),
@@ -234,7 +241,13 @@ export class Inspector {
       ];
     };
     this.add = menu("plus", "Add", "Add equipment  A", this.items, "primary");
-    $("#scenebar").append(heading("scene", "Scene"), spacer(), this.add);
+    this.myStudio = button("room", "My Studio", () => {
+      this.editingRoom = !this.editingRoom;
+      api.tools.hide();
+      api.refreshRoom();
+      this.render(true);
+    });
+    $("#scenebar").append(heading("scene", "Scene"), spacer(), this.myStudio, this.add);
   }
   list() {
     const api = this.api,
@@ -246,7 +259,7 @@ export class Inspector {
     for (const o of objects(s)) {
       const b = pressed(
         button(glyph(o), name(o), () => api.select(o.id), null, "object"),
-        o.id === id,
+        !this.editingRoom && o.id === id,
       );
       b.dataset.id = o.id;
       const value = label(sub(o, api.length), "meta");
@@ -267,6 +280,18 @@ export class Inspector {
         if (api.solo() && o.type === "light" && o.id !== api.solo()) g.classList.add("dimmed");
         g.append(sw);
       } else if (o.type === "paper") {
+        g.append(
+          pressed(
+            button(
+              "power",
+              "",
+              () => api.edit(() => (o.visible = !o.visible)),
+              o.visible ? "Hide backdrop" : "Show backdrop",
+              "power",
+            ),
+            o.visible,
+          ),
+        );
         const dot = label("", "sample");
         dot.style.background = o.color;
         b.append(dot);
@@ -296,6 +321,8 @@ export class Inspector {
       box = $("#fields");
     if (!o) return;
     this.list();
+    pressed(this.myStudio, !!this.editingRoom);
+    if (this.editingRoom) return studioControls(this, reset);
     const top = reset || this.prevId !== id ? 0 : box.scrollTop;
     this.prevId = id;
     const gear = o.enabled !== undefined;
@@ -333,7 +360,7 @@ export class Inspector {
     } else selection.append(heading(glyph(o), name(o)));
     const tabs = $("#tabs");
     tabs.replaceChildren();
-    tabs.hidden = o.type === "paper";
+    tabs.hidden = false;
     if (!tabs.hidden)
       tabs.append(
         segment(
@@ -346,7 +373,9 @@ export class Inspector {
                   ? "Model"
                   : o.type === "light"
                     ? "Light"
-                    : "Surface",
+                    : o.type === "paper"
+                      ? "Backdrop"
+                      : "Surface",
             position: "Transform",
           },
           this.tab,
@@ -501,7 +530,7 @@ export class Inspector {
           "coord",
           key,
         );
-      const keys = o.type === "model" ? ["x", "z"] : ["x", "y", "z"];
+      const keys = ["x", "y", "z"];
       section(
         row("Position", label(unit, "muted")),
         node("div", "coordinates", ...keys.map((t) => coord(t))),
@@ -517,7 +546,7 @@ export class Inspector {
           tracking(),
         );
       }
-      const angles = o.type === "model" ? ["yaw"] : ["yaw", "tilt", "roll"];
+      const angles = ["model", "paper"].includes(o.type) ? ["yaw"] : ["yaw", "tilt", "roll"];
       section(
         ...angles.map((a) =>
           slider(
@@ -558,12 +587,12 @@ export class Inspector {
             (v) => (o.grounded = v),
           ),
         );
-      if (o.type !== "model")
+      if (!["model", "paper"].includes(o.type))
         section(
           read("Distance to face", () => api.length(at(o).distanceTo(face(s)))),
           read("Floor clearance", () => api.length(Math.max(0, o.y - clearance(o)))),
         );
-      else section(read("Distance to paper", () => api.length(o.z)));
+      else if (s.paper.visible) section(read("Backdrop gap", () => api.length(Math.abs(paperGap(s)))));
     } else if (o.type === "light") {
       section(
         select(
@@ -733,7 +762,29 @@ export class Inspector {
         select("Pose", poses, o.pose, (v) => pose(s, v)),
         height,
         range("Turn", "yaw", -180, 180, "°"),
-        measure("Backdrop gap", "z", 1.4, 24),
+        s.paper.visible
+          ? slider(
+              "Backdrop gap",
+              0,
+              Math.max(24, s.room?.length ?? 0) * factor,
+              0.01,
+              api.unit(),
+              () => Math.abs(paperGap(s)) * factor,
+              (v) => {
+                const gap = paperGap(s),
+                  dir = axes(s.paper).forward;
+                const step = ((gap < 0 ? -1 : 1) * v) / factor - gap;
+                o.x += dir.x * step;
+                o.z += dir.z * step;
+              },
+            )
+          : null,
+      );
+      section(
+        choose("Face", "face", faces),
+        choose("Body type", "build", builds),
+        choose("Hairstyle", "hairstyle", styles),
+        choose("Outfit", "outfit", outfits),
       );
       section(
         colors(api, o, "skin", "Skin", true),
@@ -741,8 +792,19 @@ export class Inspector {
         colors(api, o, "suit", "Clothing", true),
       );
     } else if (o.type === "paper") {
-      section(colors(api, o, "color", "Paper", true));
-      section(measure("Width", "width", 4, 32), measure("Floor length", "length", 2, 32));
+      section(
+        toggle(
+          "Backdrop",
+          () => o.visible,
+          (v) => (o.visible = v),
+        ),
+        colors(api, o, "color", "Paper", true),
+      );
+      section(
+        measure("Width", "width", 4, 32),
+        measure("Roll height", "y", 2, 30),
+        measure("Floor length", "length", 2, 32),
+      );
     } else {
       if (o.type === "flat")
         section(

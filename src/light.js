@@ -1,6 +1,7 @@
 import { Color, MathUtils } from "three";
 import {
   axes,
+  temperature,
   at,
   clamp,
   dimensions,
@@ -13,6 +14,7 @@ import {
   Y,
   rad,
 } from "./setup.js";
+import { walls, sides, back } from "./spaces.js";
 import { finishes } from "./studio.js";
 import { cookie, PASSES } from "./engine.js";
 const { smoothstep } = MathUtils;
@@ -79,9 +81,57 @@ function source(l, s) {
     },
   };
 }
+// Sample an entire bank of windows as one area source. Select the bay by
+// area, then use the fraction left in that bay as its horizontal coordinate.
+function daylight(s, wall) {
+  const windows = wall.holes.filter((h) => h.kind !== "door");
+  const area = windows.reduce((n, h) => n + h.width * h.height, 0);
+  if (!area || !s.room.daylight) return null;
+  const { right, forward } = wall;
+  const position = V();
+  for (const h of windows) position.addScaledVector(h.position, (h.width * h.height) / area);
+  const glow = temperature(6700)
+    .divide(temperature(s.camera.wb))
+    .multiplyScalar((0.0026 * s.room.daylight * 125) / s.camera.shutter);
+  const intensity = glow.clone().multiplyScalar(area);
+  return {
+    name: sides[wall.side] + " windows",
+    position,
+    right,
+    forward,
+    up: Y,
+    kind: 0,
+    spread: 160,
+    round: false,
+    glow,
+    size: [area / (2 * windows[0].height), windows[0].height / 2],
+    sample(i, u, v) {
+      let a = u * area;
+      for (const h of windows) {
+        const size = h.width * h.height;
+        if (a <= size || h === windows.at(-1))
+          return {
+            position: h.position
+              .clone()
+              .addScaledVector(right, (a / size - 0.5) * h.width)
+              .addScaledVector(Y, (v - 0.5) * h.height)
+              .addScaledVector(forward, 0.085),
+            intensity,
+          };
+        a -= size;
+      }
+    },
+    flux(p, from = position) {
+      const dir = p.clone().sub(from),
+        d = Math.max(0.1, dir.lengthSq());
+      const angle = dir.normalize().dot(forward);
+      return intensity.clone().multiplyScalar((angle * smoothstep(angle, 0.2, 0.32)) / d);
+    },
+  };
+}
 // Sample both leaves of a hinged flat independently. Panel coordinates are
 // also used for testing visibility between a source and a bounce point.
-function surfaces(s) {
+function surfaces(s, panels) {
   const out = [];
   function plane(center, n, r, w, h, color, finish = "white", disc = false, back) {
     out.push({
@@ -119,8 +169,39 @@ function surfaces(s) {
     } else if (o.type === "flag") plane(at(o), n, r, 3, 4, finishes.black, "black");
     else plane(at(o), n, r, o.size / 12, o.size / 12, finishes[o.finish], o.finish, true);
   }
-  plane(V(0, 4.65, 0), V(0, 0, 1), V(1, 0, 0), s.paper.width, 9.3, s.paper.color);
-  plane(V(0, 0, s.paper.length / 2), Y, V(1, 0, 0), s.paper.width, s.paper.length, s.paper.color);
+  // A small patch across the upper chest approximates the light the fabric
+  // returns to the underside of the face. The mesh handles its own shadows.
+  const torso = axes(s.model);
+  const normal = torso.forward.clone().addScaledVector(Y, 0.74).normalize();
+  const chest = face(s)
+    .addScaledVector(Y, (-0.89 * s.model.height) / 5.83)
+    .addScaledVector(torso.forward, 0.09);
+  plane(chest, normal, torso.right, 1.12, 0.68, s.model.suit);
+  out.at(-1).cloth = true;
+  const p = s.paper;
+  if (p.visible) {
+    const { right, forward } = axes(p);
+    plane(at(p).setY(p.y / 2), forward, right, p.width, p.y, p.color);
+    plane(
+      at(p)
+        .setY(0)
+        .addScaledVector(forward, p.length / 2),
+      Y,
+      right,
+      p.width,
+      p.length,
+      p.color,
+    );
+  }
+  for (const wall of panels) {
+    plane(wall.center, wall.forward, wall.right, wall.width, wall.height, wall.color);
+    out.at(-1).holes = wall.holes;
+  }
+  if (s.room) {
+    const { width, length, height } = s.room;
+    plane(V(0, height, back + length / 2), V(0, -1, 0), V(1, 0, 0), width, length, 0xd5d5d5);
+    plane(V(0, -0.012, back + length / 2), Y, V(1, 0, 0), width, length, 0x666770);
+  }
   return out;
 }
 function blocked(planes, from, to, ignore) {
@@ -129,7 +210,7 @@ function blocked(planes, from, to, ignore) {
     dy = to.y - from.y,
     dz = to.z - from.z;
   for (const b of planes) {
-    if (b === ignore) continue;
+    if (b === ignore || b.cloth) continue;
     const { center, n, r, u } = b;
     let ex = from.x - center.x,
       ey = from.y - center.y,
@@ -158,6 +239,15 @@ function reflected(lights, planes, target) {
         d = 0.5 * Math.sqrt((i + 0.5) / N);
       const x = b.disc ? Math.cos(a) * d : (i + 0.5) / N - 0.5;
       const y = b.disc ? Math.sin(a) * d : ((i * 0.618034 + 0.32) % 1) - 0.5;
+      if (
+        b.holes?.some(
+          (h) =>
+            h.kind !== "door" &&
+            Math.abs(h.x - x * b.w) < h.width / 2 &&
+            Math.abs(h.y - y * b.h) < h.height / 2,
+        )
+      )
+        continue;
       const pos = b.center
         .clone()
         .addScaledVector(b.r, x * b.w)
@@ -208,7 +298,12 @@ export function illuminate(s) {
     .filter((l) => l.type === "light" && l.enabled)
     .map((l) => source(l, s))
     .filter((l) => l.glow.lengthSq() > 0);
-  const panels = surfaces(s),
+  const room = walls(s.room);
+  for (const wall of room) {
+    const l = daylight(s, wall);
+    if (l) sources.push(l);
+  }
+  const panels = surfaces(s, room),
     target = face(s),
     bounces = reflected(sources, panels, target);
   const ambient = V();

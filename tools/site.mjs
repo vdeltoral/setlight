@@ -1,5 +1,5 @@
 // Render the landing page images with the studio's own renderer.
-// node tools/site.mjs [hero|stills|brand|social|screens], or all at once.
+// node tools/site.mjs [hero|stills|examples|readme|brand|preview|social|screens], or all at once.
 import { chromium } from "playwright-core";
 import { build } from "esbuild";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -34,7 +34,55 @@ async function renderer() {
   await page.waitForFunction(() => window.keys);
   return page;
 }
+// Capture the same lighting setup for first paint, devices without WebGL
+// and the social preview. Render from source even before the first build.
+async function landing(viewport, deviceScaleFactor) {
+  const page = await browser.newPage({
+    viewport,
+    deviceScaleFactor,
+    reducedMotion: "reduce",
+  });
+  const { outputFiles } = await build({
+    entryPoints: ["src/preview.js"],
+    bundle: true,
+    write: false,
+    loader: { ".bin": "binary" },
+  });
+  await page.route("http://setlight.test/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/preview.js")
+      return route.fulfill({ body: outputFiles[0].text, contentType: "text/javascript" });
+    if (["/site.js", "/img/set.webp", "/img/portrait.webp"].includes(path)) return route.abort();
+    return route.fulfill({ path: "site" + (path === "/" ? "/index.html" : path) });
+  });
+  await page.goto("http://setlight.test/");
+  await page.waitForSelector('.live #portrait[aria-busy="false"]');
+  return page;
+}
 const jobs = {
+  async readme() {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, reducedMotion: "reduce" });
+    await page.goto(pathToFileURL(resolve("index.html")).href + "#room=loft");
+    await page.locator('[aria-label="Room height"]').waitFor();
+    await page.waitForFunction(
+      () => document.querySelector("#progress").getAttribute("aria-valuenow") === "100",
+    );
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: "tests/.cache/loft.png" });
+    execFileSync("cwebp", ["-quiet", "-q", "91", "tests/.cache/loft.png", "-o", "assets/studio.webp"]);
+    await page.close();
+  },
+  async examples() {
+    const page = await renderer();
+    for (const room of ["loft", "home", "white", "black"])
+      save("room-" + room + ".webp", await page.evaluate((k) => window.space(k), room));
+    for (const subject of ["curls", "bob", "short"])
+      for (const outfit of ["white", "black"]) {
+        const key = subject + "-" + outfit;
+        save("model-" + key + ".webp", await page.evaluate((k) => window.model(k), key));
+      }
+    await page.close();
+  },
   async hero() {
     const page = await renderer();
     for (const tall of [false, true])
@@ -67,17 +115,28 @@ const jobs = {
       await page.screenshot({ path: "site/" + name });
     }
   },
-  // The link preview is the top of the landing page itself.
+  async preview() {
+    const page = await landing({ width: 1440, height: 960 }, 2);
+    await page.addStyleTag({ content: ".preview{border-radius:0}.preview::after{display:none}" });
+    await page.locator("#set").screenshot({ path: "tests/.cache/set.png" });
+    execFileSync("cwebp", ["-quiet", "-q", "90", "tests/.cache/set.png", "-o", out + "/set.webp"]);
+    save(
+      "portrait.webp",
+      await page
+        .locator("#portrait canvas")
+        .evaluate((canvas) => canvas.toDataURL("image/webp", 0.9).split(",")[1]),
+    );
+    await page.close();
+  },
   async social() {
-    const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
-    await page.route("http://setlight.test/**", (route) => {
-      const path = new URL(route.request().url()).pathname;
-      if (path === "/site.js") return route.abort();
-      return route.fulfill({ path: "site" + (path === "/" ? "/index.html" : path) });
-    });
-    await page.goto("http://setlight.test/");
+    const page = await landing({ width: 1200, height: 630 }, 1);
     await page.addStyleTag({
-      content: ".top nav,.top .button,.intro .button{display:none!important}.hero{min-height:0;height:630px}",
+      content: `
+        .top nav,.top button,.top .button,.top .github,.intro p,.actions{display:none!important}
+        .top .wrap{justify-content:center}
+        .hero{padding-top:32px}
+        .preview{margin-top:36px;max-width:1000px}
+      `,
     });
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: "site/social.jpg", type: "jpeg", quality: 88 });

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "site/index.html"
+        ],
+        "createdAt": "2026-12-25T00:01:19.303Z",
+        "reason": "Agent: Checked rendered text at five widths from 320 to 1440 px. Studio panes and images intentionally fill their containers. The toolbar and view buttons center their text, slider labels sit 19 px below the visible divider, and shot and closing copy have at least 20 px of side space."
+      }
+    ]
+  }
+}

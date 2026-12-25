@@ -1,3 +1,5 @@
+import { Room } from "../src/room.js";
+import { roomExample, modelExample } from "../src/examples.js";
 import { Studio } from "../src/studio.js";
 import { setup, presets, light, face, rad, constrain, V, aimAt, at } from "../src/setup.js";
 import { Photo } from "../src/photo.js";
@@ -82,5 +84,27 @@ loadFigure().then(() => {
     return render(s, 1200, 800, 0.88);
   };
   window.exposure = (overlay) => render(setup("butterfly"), 800, 1000, 0.88, overlay);
+  window.model = (key) => render(modelExample(key), 720, 1080, 0.92);
+  let room, s;
+  window.space = (key) => {
+    s = roomExample(key);
+    studio.set(s);
+    if (!room) {
+      const root = document.createElement("div");
+      root.innerHTML = "<canvas></canvas><svg></svg>";
+      root.style.cssText = "width:1440px;height:1100px;position:relative";
+      document.body.append(root);
+      room = new Room(root, studio, {
+        state: () => s,
+        id: () => null,
+        mode: () => "move",
+        guides: () => true,
+      });
+      room.api.tools = { layout() {} };
+    }
+    room.angle("room", false);
+    room.draw();
+    return room.r.domElement.toDataURL("image/webp", 0.94).split(",")[1];
+  };
   window.keys = Object.keys(presets);
 });

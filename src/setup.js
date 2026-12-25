@@ -1,5 +1,6 @@
 import { Vector3, Quaternion, Euler, Color, MathUtils } from "three";
 import { POSES } from "./figure.js";
+import { back } from "./spaces.js";
 export const { clamp, degToRad: rad, radToDeg: deg } = MathUtils;
 export const V = (...args) => new Vector3(...args);
 export const at = (o) => V(o.x, o.y, o.z);
@@ -24,6 +25,10 @@ export function optics(c) {
     fov: deg(2 * Math.atan(h / (2 * c.lens))),
   };
 }
+export const faces = { oval: "Oval", round: "Round", square: "Square", heart: "Heart" };
+export const builds = { regular: "Regular", lean: "Lean", athletic: "Athletic", full: "Full" };
+export const styles = { bun: "Bun", crop: "Short crop", bob: "Bob", curly: "Curls" };
+export const outfits = { sleeveless: "Sleeveless", crew: "Crew neck", roll: "Turtleneck" };
 export const poses = { stand: "Standing", chin: "Chin up", stool: "On a stool", floor: "On the floor" };
 export const frames = { bust: "Bust", three: "¾ length", full: "Full body" };
 export const finishes = { white: "White", silver: "Silver", gold: "Gold", black: "Black" };
@@ -142,10 +147,10 @@ export function depthOfField(s) {
   ];
 }
 export function mirror(s) {
-  for (const o of [s.camera, s.model, ...s.gear]) {
+  for (const o of [s.camera, s.model, s.paper, ...s.gear]) {
     o.x = -o.x || 0;
     o.yaw = -o.yaw || 0;
-    o.roll = -o.roll || 0;
+    if (o.type !== "paper") o.roll = -o.roll || 0;
     if (o.boom) o.boom = -o.boom;
     if (o.aim) o.aim.x = -o.aim.x || 0;
   }
@@ -155,6 +160,7 @@ export const isolate = (s, id) =>
   id
     ? {
         ...s,
+        room: s.room && { ...s.room, daylight: 0 },
         gear: s.gear.map((o) => (o.type === "light" && o.id !== id ? { ...o, enabled: false } : o)),
       }
     : s;
@@ -230,16 +236,28 @@ export function clearance(o) {
       return 0;
   }
 }
+export function paperGap(s) {
+  return at(s.model).sub(at(s.paper)).dot(axes(s.paper).forward);
+}
 export function constrain(s) {
   const m = s.model,
     b = POSES[m.pose].bounds;
-  m.x = clamp(m.x, -15, 15);
-  m.y = 0;
-  m.z = clamp(m.z, 1.4 + modelScale(m) * Math.max(Math.abs(b.min.z), Math.abs(b.max.z)), 24);
+  const room = s.room,
+    p = s.paper;
+  const half = room ? room.width / 2 - 0.15 : 140,
+    near = room ? back + 0.15 : -140,
+    far = room ? back + room.length - 0.15 : 160,
+    top = room ? room.height - 0.18 : 30;
+  m.x = clamp(m.x, -half, half);
+  m.z = clamp(m.z, near, far);
+  m.y = clamp(m.y, 0, Math.max(0, top - b.max.y * modelScale(m)));
+  p.x = clamp(p.x, -half, half);
+  p.z = clamp(p.z, near, far);
+  p.y = clamp(p.y, 2, top);
   for (const o of [s.camera, ...s.gear]) {
-    o.x = clamp(o.x, -140, 140);
-    o.z = clamp(o.z, -140, 160);
-    o.y = clamp(o.y, 0, 30);
+    o.x = clamp(o.x, -half, half);
+    o.z = clamp(o.z, near, far);
+    o.y = clamp(o.y, 0, top);
     for (let i = 0; i < 12; i++) {
       if (o.track) track(s, o);
       else if (o.aim) point(o, at(o.aim).sub(at(o)));
@@ -259,7 +277,7 @@ export function frame(s, how) {
   const scale = modelScale(s.model);
   const top = p.bounds.max.y * scale;
   const low = how === "full" ? 0 : Math.max(0.1, top - (how === "three" ? top * 0.75 : 1.86));
-  const center = (low + top) * 0.5;
+  const center = (low + top) * 0.5 + s.model.y;
   // Project the actual silhouette. The near knee in a seated pose can set
   // the limiting camera distance at short focal lengths.
   const back = at(c).sub(at(s.model));
@@ -378,6 +396,10 @@ export function setup(key = "soft") {
   const model = {
     ...base("model", "model", 0, 0, 5),
     pose: "stand",
+    face: "oval",
+    build: "regular",
+    hairstyle: "bun",
+    outfit: "sleeveless",
     height: 70 / 12,
     yaw: -12,
     skin: "#d69b7e",
@@ -401,13 +423,34 @@ export function setup(key = "soft") {
     focus: 0,
     mono: false,
   };
-  const paper = { type: "paper", id: "paper", color: "#949494", width: 11, length: 11 };
+  const paper = {
+    type: "paper",
+    id: "paper",
+    x: 0,
+    y: 9.3,
+    z: 0,
+    yaw: 0,
+    visible: true,
+    color: "#949494",
+    width: 11,
+    length: 11,
+  };
   const k = light("key", "Key light", "octa", -3.5, 6.85, 8.55, 85, 5200);
   const r = light("rim", "Rim light", "strip", 3.45, 5.9, 3.45, 40, 6500);
   const fill = light("fill", "Fill light", "softbox", 4, 5.4, 9, 38);
   const flat = passive("flat", "flat", "V-flat", 3.45, 3.4, 6.6);
   const b = passive("bounce", "disc", "Reflector", 0, 3.32, 6.86, "silver");
-  const s = { version: 1, preset: key, title: presets[key], camera, model, paper, gear: [k, r], next: 1 };
+  const s = {
+    version: 1,
+    preset: key,
+    title: presets[key],
+    camera,
+    model,
+    paper,
+    room: null,
+    gear: [k, r],
+    next: 1,
+  };
   let shot = "bust";
   switch (key) {
     case "rembrandt":

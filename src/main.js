@@ -16,6 +16,7 @@ import {
   frame,
   frames,
   constrain,
+  paperGap,
   isolate,
   isPristine,
   mirror,
@@ -50,6 +51,7 @@ import { fileName, save, loadSetup, download, canvasBlob, sheet, encodeSetup, de
 import { Shots, LIMIT } from "./shots.js";
 import { keys } from "./keys.js";
 
+import { roomExample, modelExample } from "./examples.js";
 const AUTO = "setlight.document.1";
 function restore() {
   try {
@@ -100,6 +102,9 @@ const api = {
   visible: () => isolate(state(), solo),
   unit: () => unit,
   camera: () => photo.camera,
+  frameRoom: () => angle("room"),
+  editingRoom: () => inspector?.editingRoom,
+  refreshRoom: () => room.dirty(),
   select,
   setMode,
   remove,
@@ -175,7 +180,22 @@ function historyMove(undo) {
   persist();
   redraw();
 }
+function applyPreset(key) {
+  const current = state(),
+    next = setup(key);
+  if (current.room) {
+    next.room = structuredClone(current.room);
+    next.paper = structuredClone(current.paper);
+  } else {
+    for (const prop of ["visible", "x", "y", "z", "yaw"]) next.paper[prop] = current.paper[prop];
+  }
+  const original = setup(current.preset).model;
+  for (const prop of ["face", "build", "hairstyle", "outfit", "skin", "hair", "suit", "height"])
+    if (current.model[prop] !== original[prop]) next.model[prop] = current.model[prop];
+  load(constrain(next));
+}
 function load(s, how = edit) {
+  inspector.editingRoom = false;
   api.tools.hide();
   mode = "move";
   solo = null;
@@ -191,6 +211,7 @@ function toggleSolo(next) {
   redraw();
 }
 function select(next, quick = true) {
+  inspector.editingRoom = false;
   if (room.fixed === "light" || room.fixed === "focus") angle("room");
   if (!find(state(), next)) return;
   if (quick || next !== id) mode = "move";
@@ -225,6 +246,7 @@ function remove() {
   });
 }
 function setMode(next) {
+  if (inspector.editingRoom) select(id, false);
   if (next === "aim" && !aimable(selected())) return;
   mode = next;
   if (next === "aim") {
@@ -297,8 +319,8 @@ function updateReadouts() {
         ? length(at(current).distanceTo(aimPoint(state(), current))) + " to target"
         : aimable(current)
           ? length(at(current).distanceTo(face(state()))) + " to face"
-          : current.type === "model"
-            ? length(current.z) + " to paper"
+          : current.type === "model" && state().paper.visible
+            ? length(Math.abs(paperGap(state()))) + " to paper"
             : "";
   frameButton.querySelector("span").textContent = frames[c.frame] || "Custom";
   for (const [key, a] of Object.entries(metadata)) a.firstElementChild.textContent = formats[key](c[key]);
@@ -404,7 +426,16 @@ function shortcuts() {
     ["Cancel drag", "Esc"],
   ])
     list.append(node("dt", "", title), node("dd", "", keys(key)));
-  dialog("Shortcuts", list);
+  dialog("Shortcuts", list, node("div", "actions", button(null, "About Setlight", about)));
+}
+function about() {
+  const source = node("a", "", "Source on GitHub");
+  source.href = "https://github.com/vdeltoral/setlight";
+  source.target = "_blank";
+  source.rel = "noopener noreferrer";
+  const text = node("pre", "license-text", $("#licenses").content.textContent);
+  text.tabIndex = 0;
+  dialog("About Setlight", node("div", "license-links", source), text);
 }
 async function exportFile(kind) {
   if (busy) return;
@@ -563,7 +594,14 @@ function setStrip(tab) {
   pressed(shotsTab, tab === "shots");
   if (document.body.classList.contains("compact")) toggleStrip();
 }
-const linkFor = async (s) => location.href.split("#")[0] + "#s=" + (await encodeSetup(s));
+const linkFor = async (s) => {
+  // Keep local folder names out of shared links from the standalone app.
+  const url =
+    location.protocol === "file:"
+      ? "https://setlight.deltoralmedia.com/studio/"
+      : location.href.split("#")[0];
+  return url + "#s=" + (await encodeSetup(s));
+};
 async function copyLink() {
   const link = linkFor(state());
   try {
@@ -586,10 +624,17 @@ async function copyLink() {
 // Opening a link is one undoable step. It replaces the autosaved setup only
 // after an edit, so a visitor's own work survives looking at someone else's.
 async function openHash() {
-  const [, kind, value] = /^#(s|preset)=([\w-]+)$/.exec(location.hash) || [];
+  const [, kind, value] = /^#(s|preset|room|model)=([\w-]+)$/.exec(location.hash) || [];
   if (!kind) return;
   try {
-    const s = kind === "s" ? await decodeSetup(value) : Object.hasOwn(presets, value) && setup(value);
+    const s =
+      kind === "s"
+        ? await decodeSetup(value)
+        : kind === "room"
+          ? roomExample(value)
+          : kind === "model"
+            ? modelExample(value)
+            : Object.hasOwn(presets, value) && setup(value);
     if (!s) return;
     load(s, (fn) => {
       doc.end();
@@ -598,6 +643,8 @@ async function openHash() {
       doc.end();
       redraw();
     });
+    if (kind === "room") inspector.myStudio.click();
+    if (kind === "model") select("model", false);
   } catch {
     error("Couldn't open link", "The link is incomplete or invalid. Copy it again from the original setup.");
   } finally {
@@ -700,7 +747,7 @@ const mobilePresets = menu(
   "movie",
   "Presets",
   "Lighting presets",
-  Object.entries(presets).map(([k, name]) => [() => load(setup(k)), name]),
+  Object.entries(presets).map(([k, name]) => [() => applyPreset(k), name]),
 );
 const mobileShots = menu("photo", "Shots", "Saved shots", () => [
   [saveShot, "Save shot", "plus"],
@@ -835,7 +882,7 @@ setStrip("presets");
 shots.onchange = drawShots;
 drawShots();
 for (const [key, name] of Object.entries(presets)) {
-  const b = button(null, name, () => load(setup(key)), null, "preset");
+  const b = button(null, name, () => applyPreset(key), null, "preset");
   const img = node("img", "");
   img.alt = "";
   img.draggable = false;
@@ -897,7 +944,8 @@ document.addEventListener("keydown", (e) => {
     c: () => compare.click(),
     " ": () => maxCam.click(),
     escape: () => {
-      if (room.drag) room.finish(true);
+      if (inspector.editingRoom) select(id, false);
+      else if (room.drag) room.finish(true);
       else if (mode !== "move") {
         api.tools.hide();
         setMode("move");
@@ -918,13 +966,12 @@ document.addEventListener("keydown", (e) => {
         }
       }),
     );
-  else if (n.startsWith("arrow") && id !== "paper")
+  else if (n.startsWith("arrow"))
     run(() =>
       edit(() => {
         const o = selected();
         const dir = n === "arrowup" || n === "arrowleft" ? -1 : 1;
-        const key =
-          n === "arrowleft" || n === "arrowright" ? "x" : e.shiftKey && o.type !== "model" ? "y" : "z";
+        const key = n === "arrowleft" || n === "arrowright" ? "x" : e.shiftKey ? "y" : "z";
         const step = (key === "y" ? -1 : 1) * dir * (snap ? 0.25 : 1 / 12);
         if (mode === "aim" && aimable(o)) {
           const p = aimPoint(state(), o);
@@ -954,7 +1001,7 @@ try {
     reference,
     compare,
     exportFile,
-    load,
+    applyPreset,
     ruler,
     magnet,
     undo,
@@ -962,6 +1009,7 @@ try {
     reset,
     open,
     shortcuts,
+    about,
     stripIcon,
     busy: () => busy,
   });

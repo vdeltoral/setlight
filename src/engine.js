@@ -19,6 +19,7 @@ export function surface({
   rough = 0.8,
   spec = 0.04,
   glow = 0,
+  hairStyle = 0,
   side = THREE.FrontSide,
 } = {}) {
   return new THREE.ShaderMaterial({
@@ -30,6 +31,7 @@ export function surface({
       rough: { value: rough },
       spec: { value: spec },
       glow: { value: glow },
+      hairStyle: { value: hairStyle },
       ...shared,
     },
     vertexShader: `${bend}
@@ -37,7 +39,7 @@ export function surface({
       void main(){ vec4 w = world(); wp = w.xyz; wn = mat3(modelMatrix)*normal; gl_Position = projectionMatrix*viewMatrix*w; }`,
     fragmentShader: `
       layout(location=0) out vec4 oPos; layout(location=1) out vec4 oNor; layout(location=2) out vec4 oAlb;
-      in vec3 wp; in vec3 wn;  uniform vec3 color; uniform float id, rough, spec, glow; uniform vec3 eyes[2]; uniform vec3 eyeForward;
+      in vec3 wp; in vec3 wn;  uniform vec3 color; uniform float id, rough, spec, glow, hairStyle; uniform vec3 eyes[2]; uniform vec3 eyeForward;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       void main(){
         vec3 n = normalize(wn); if(!gl_FrontFacing) n = -n;
@@ -70,8 +72,14 @@ export function surface({
           vec3 h=wp-.5*(eyes[0]+eyes[1]);
           vec3 right=normalize(eyes[0]-eyes[1]);
           float x=dot(h,right), y=dot(h,cross(eyeForward,right)), z=dot(h,eyeForward);
-          if(y>.06 || z<-.05){
+          if(y>.06 || z<-.05 || hairStyle>0.){
             float strand=atan(y-.08,x)*38.+z*3.;
+            if(hairStyle==1.)strand=atan(x,z+.19)*68.+sin(8.*y+4.*x)+2.*y;
+            if(hairStyle==2.){
+              strand=atan(n.x,n.y)*14.+dot(h,n)*38.;
+              c*=.74+.36*hash(floor(vec2(x+z,y)*530.));
+              r+=.12;
+            }
             float hairs=hash(vec2(floor(strand*17.),1.));
             c*=.8+.26*sin(strand*2.3)+.55*hairs;
             r+=.06*sin(strand*4.)+.03*hairs;
@@ -327,7 +335,7 @@ const baseMaterial = new THREE.ShaderMaterial({
     ambient: { value: null },
     count: { value: 0 },
     lights: {
-      value: Array.from({ length: 12 }, () => ({
+      value: Array.from({ length: 16 }, () => ({
         p: new THREE.Vector3(),
         r: new THREE.Vector3(),
         u: new THREE.Vector3(),
@@ -342,7 +350,7 @@ const baseMaterial = new THREE.ShaderMaterial({
   fragmentShader: `
  out vec4 o;in vec2 uv0;uniform sampler2D gPos,gNor,gAlb;uniform float passes;uniform vec3 eye,ambient;
  struct Light{vec3 p,r,u,f,glow;vec2 dims;float roundness;};
- uniform int count;uniform Light lights[12];
+ uniform int count;uniform Light lights[16];
  void main(){
    vec4 p=texture(gPos,uv0),n=texture(gNor,uv0),a=texture(gAlb,uv0);
    vec3 c=a.a<0.?a.rgb*-a.a:a.rgb*ambient*(.5+.2*n.y);

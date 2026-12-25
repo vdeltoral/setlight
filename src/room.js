@@ -18,6 +18,7 @@ import {
   aimPoint,
   manual,
 } from "./setup.js";
+import { back } from "./spaces.js";
 import { LAYER } from "./engine.js";
 import { MAC } from "./keys.js";
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -59,7 +60,7 @@ export class Room {
     this.orbit = new OrbitControls(this.camera, root);
     this.orbit.maxPolarAngle = Math.PI * 0.499;
     this.orbit.minDistance = 1;
-    this.orbit.maxDistance = 310;
+    this.orbit.maxDistance = 530;
     this.orbit.addEventListener("change", () => {
       if (this.orbiting) this.api.orbit();
       this.camera.position.y = Math.max(0.08, this.camera.position.y);
@@ -176,7 +177,22 @@ export class Room {
       center.y = 4.6;
     }
     if (mode === "side") dir.set(1, 0.13, 0).normalize();
-    if (mode === "fit") {
+    if (s.room && ["room", "top", "front", "side", "fit"].includes(mode)) {
+      const { width, length, height } = s.room;
+      center.set(0, mode === "top" ? 0 : height * 0.33, back + length / 2);
+      if (mode === "room" || mode === "fit") dir.setFromSphericalCoords(1, rad(60), rad(38));
+      // Fit all eight corners in the viewport at the selected angle.
+      const right = Y.clone().cross(dir).normalize(),
+        up = dir.clone().cross(right).normalize();
+      dist = 0;
+      for (const x of [-width / 2, width / 2])
+        for (const y of [0, height])
+          for (const z of [back, back + length]) {
+            const d = V(x, y, z).sub(center);
+            const span = Math.max(Math.abs(d.dot(up)), Math.abs(d.dot(right)) / this.camera.aspect);
+            dist = Math.max(dist, d.dot(dir) + (span * 1.09) / Math.tan(rad(this.camera.fov / 2)));
+          }
+    } else if (mode === "fit") {
       const box = new T.Box3();
       for (const part of this.studio.parts.values()) if (part.visible) box.expandByObject(part);
       const sphere = box.getBoundingSphere(new T.Sphere());
@@ -185,7 +201,7 @@ export class Room {
     }
     if (mode === "focus") {
       const o = find(s, this.api.id());
-      if (!o || o.type === "paper") return this.angle("room");
+      if (!o || o.visible === false) return this.angle("room");
       center.copy(pivot(o));
       if (o.type === "model") center.y = 3;
       dist = (o.type === "camera" ? 5 : 14) / Math.min(1, this.camera.aspect);
@@ -220,8 +236,30 @@ export class Room {
   draw() {
     if (!this.w || !this.h || !this.api.tools) return;
     this.painted = true;
+    const room = this.api.state().room;
+    const shape = room && [room.width, room.length, room.height].join();
+    if (shape !== this.roomShape) {
+      this.roomShape = shape;
+      if (this.fixed && ["room", "top", "front", "side", "fit"].includes(this.fixed))
+        this.angle(this.fixed, false);
+    }
     this.camera.updateMatrixWorld();
     this.grid.visible = this.api.guides();
+    if (this.gridWidth !== (room?.width ?? 100) || this.gridLength !== (room?.length ?? 100)) {
+      this.gridWidth = room?.width ?? 100;
+      this.gridLength = room?.length ?? 100;
+      const x = this.gridWidth / 2,
+        z = this.gridLength / 2;
+      const points = [];
+      for (let i = -Math.floor(x); i <= x; i++) points.push(V(i, 0, -z), V(i, 0, z));
+      for (let i = -Math.floor(z); i <= z; i++) points.push(V(-x, 0, i), V(x, 0, i));
+      this.grid.geometry.dispose();
+      this.grid.geometry = new T.BufferGeometry().setFromPoints(points);
+      this.grid.material.vertexColors = false;
+      this.grid.material.color.set(0x9197a2);
+      this.grid.material.needsUpdate = true;
+    }
+    this.grid.position.z = room ? back + room.length / 2 : 0;
     this.studio.drawRoom(this.r, this.camera);
     this.overlay();
   }
@@ -295,7 +333,13 @@ export class Room {
       o = find(s, this.api.id());
     this.svg.replaceChildren();
     this.root.classList.toggle("aiming", this.api.mode() === "aim");
-    if (this.fixed === "light" || !o || o.type === "paper" || (o.enabled === false && o.type !== "light"))
+    if (
+      this.api.editingRoom?.() ||
+      this.fixed === "light" ||
+      !o ||
+      o.visible === false ||
+      (o.enabled === false && o.type !== "light")
+    )
       return this.api.tools.layout(o);
     const aiming = this.api.mode() === "aim" && aimable(o);
     const v = pivot(o),
@@ -377,7 +421,7 @@ export class Room {
     }
     if (this.api.mode() === "rotate") {
       for (const axis of ["y", "x", "z"]) {
-        if (o.type === "model" && axis !== "y") continue;
+        if (["paper", "model"].includes(o.type) && axis !== "y") continue;
         const { right, up, forward } = axes(o);
         const [a, b] = axis === "y" ? [XYZ.x, XYZ.z] : axis === "x" ? [forward, up] : [right, up];
         const path = [];
@@ -394,7 +438,7 @@ export class Room {
         for (const cls of ["ring " + axis, "grab"])
           shape(this.svg, "polyline", { points: path.join(" "), class: cls, "data-axis": axis });
       }
-    } else if (!aiming) this.axes(v, p, r, false, o.type === "model", end && this.project(end));
+    } else if (!aiming) this.axes(v, p, r, false, false, end && this.project(end));
     // Readouts sit over the beam lines and under the handles.
     const handles = this.svg.querySelector(".axis,.ring,.zoom-handle,.target");
     for (const [point, text] of labels) {
@@ -438,10 +482,7 @@ export class Room {
       class: "move-grip",
       "data-axis": "all",
       "data-handle": "move",
-      "data-tip":
-        "Move " +
-        roleNames[o.type].toLowerCase() +
-        (o.type === "model" ? "" : "  ·  Shift to raise or lower"),
+      "data-tip": "Move " + roleNames[o.type].toLowerCase() + "  ·  Shift to raise or lower",
     });
     shape(move, "circle", { r: 19, fill: "transparent" });
     shape(move, "circle", { r: 12, class: "hub" });
@@ -535,12 +576,12 @@ export class Room {
         this.surfaceClick = { start: vec(e.clientX, e.clientY), pointer: e.pointerId, point: hit.point };
       return;
     }
-    if (!id || id === "paper") {
+    if (!id || (id === "paper" && !axis && !handle && this.api.id() !== "paper")) {
       if (id === "paper") this.paperClick = vec(e.clientX, e.clientY);
       return;
     }
     e.stopImmediatePropagation();
-    if (id !== this.api.id()) this.api.select(id, false);
+    if (id !== this.api.id() || this.api.editingRoom?.()) this.api.select(id, false);
     else if (this.api.mode() !== "move" && (moveGrip || (aiming && !target && !zoom)))
       this.api.setMode("move");
     const o = find(this.api.state(), id);
@@ -548,7 +589,7 @@ export class Room {
     const p = target ? aimPoint(this.api.state(), o) : pivot(o),
       origin = this.project(p),
       start = vec(e.clientX, e.clientY);
-    const moveUp = e.shiftKey && o.type !== "model";
+    const moveUp = e.shiftKey;
     const rotate = !target && !zoom && (e.altKey || (MAC && e.ctrlKey) || this.api.mode() === "rotate");
     const lock = axis && axis !== "all" ? axis : moveUp ? "y" : null;
     const plane = new T.Plane().setFromNormalAndCoplanarPoint(
@@ -626,7 +667,7 @@ export class Room {
         apply(props[lock], deg(Math.atan2(a.cross(q), a.dot(q))) * (lock === "x" ? -1 : 1));
       } else {
         apply("yaw", delta.x * 0.55);
-        if (o.type !== "model") apply("tilt", -delta.y * 0.55);
+        if (!["paper", "model"].includes(o.type)) apply("tilt", -delta.y * 0.55);
       }
     } else if (lock) {
       const direction = this.project(p.clone().add(XYZ[lock])).sub(origin);

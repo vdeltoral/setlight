@@ -94,3 +94,189 @@ function read(buf) {
     };
   }
 }
+
+// Each pose shares the standing mesh's vertex order. Use that rest shape
+// for garment seams and body proportions even when the knees are bent.
+let bun;
+function bunVertices() {
+  const geo = POSES.stand.parts[2],
+    idx = geo.index.array,
+    p = geo.attributes.position;
+  const graph = new Map();
+  let rear = idx[0];
+  for (let i = 0; i < idx.length; i += 3) {
+    for (let j = 0; j < 3; j++) {
+      const a = idx[i + j];
+      if (p.getZ(a) < p.getZ(rear)) rear = a;
+      if (!graph.has(a)) graph.set(a, []);
+      graph.get(a).push(idx[i + ((j + 1) % 3)], idx[i + ((j + 2) % 3)]);
+    }
+  }
+  const indices = new Set([rear]);
+  for (const i of indices) for (const j of graph.get(i)) indices.add(j);
+  return indices;
+}
+export function figure(model) {
+  const base = POSES[model.pose];
+  if (
+    model.face === "oval" &&
+    model.build === "regular" &&
+    model.hairstyle === "bun" &&
+    model.outfit === "sleeveless"
+  )
+    return base;
+  const rest = POSES.stand.whole.attributes.position;
+  const pos = base.whole.attributes.position.clone();
+  const smooth = (v, a, b) => THREE.MathUtils.smoothstep(v, a, b);
+  const [shoulders, waist, hips, depth] = {
+    regular: [0, 0, 0, 0],
+    lean: [-0.08, -0.13, -0.09, -0.1],
+    athletic: [0.19, 0.02, 0.03, 0.13],
+    full: [0.12, 0.34, 0.3, 0.29],
+  }[model.build];
+  const [jaw, cheek, brow, chin, nose] = {
+    oval: [0, 0, 0, 0, 0],
+    square: [0.132, 0.05, 0.055, 0.002, 0.16],
+    round: [0.092, 0.088, 0.035, -0.019, 0.06],
+    heart: [-0.087, 0.05, 0.064, 0.006, -0.13],
+  }[model.face];
+  const mid = base.eyes[0].clone().lerp(base.eyes[1], 0.5),
+    v = V();
+  for (let i = 0; i < pos.count; i++) {
+    const y = rest.getY(i);
+    v.fromBufferAttribute(pos, i);
+    if (y < 4.86) {
+      const weight = smooth(y, 0.42, 2.7) * (1 - smooth(y, 4.47, 4.86));
+      const width = THREE.MathUtils.lerp(
+        THREE.MathUtils.lerp(hips, waist, smooth(y, 2.9, 3.5)),
+        shoulders,
+        smooth(y, 3.55, 4.36),
+      );
+      v.x *= 1 + weight * width;
+      v.z += (rest.getZ(i) + 0.045) * depth * weight;
+    } else {
+      const x = Math.abs(rest.getX(i)),
+        h = y - 5.19755;
+      const mask = smooth(y, 4.86, 4.99) * (1 - smooth(y, 5.32, 5.56));
+      const width = THREE.MathUtils.lerp(
+        THREE.MathUtils.lerp(jaw, cheek, smooth(h, -0.22, -0.08)),
+        brow,
+        smooth(h, -0.08, 0.11),
+      );
+      const awayFromEye = Math.max(smooth(x, 0.138, 0.215), smooth(Math.abs(h), 0.055, 0.135));
+      v.x *=
+        1 +
+        mask * (width * awayFromEye + nose * (1 - smooth(x, 0.035, 0.08)) * smooth(rest.getZ(i), 0.19, 0.24));
+      v.addScaledVector(base.up, -chin * mask * (1 - smooth(h, -0.27, -0.075)));
+      v.addScaledVector(
+        base.forward,
+        mask *
+          cheek *
+          0.2 *
+          smooth(x, 0.09, 0.18) *
+          smooth(rest.getZ(i), 0.04, 0.14) *
+          (1 - smooth(Math.abs(h + 0.115), 0.02, 0.11)),
+      );
+    }
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  const noBun = model.hairstyle !== "bun";
+  if (noBun) bun ??= bunVertices();
+  const geometry = (geo, filter = false) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", pos);
+    g.setIndex(
+      noBun && filter
+        ? new THREE.BufferAttribute(
+            geo.index.array.filter((i) => !bun.has(i)),
+            1,
+          )
+        : geo.index,
+    );
+    return g;
+  };
+  const whole = geometry(base.whole, true);
+  whole.computeVertexNormals();
+  const parts = base.parts.map((geo, i) => {
+    const g = geometry(geo, i === 2);
+    g.setAttribute("normal", whole.attributes.normal);
+    if (i === 0) g.setAttribute("rest", rest);
+    return g;
+  });
+  return { ...base, parts, whole, low: geometry(base.low, true), custom: true, mid };
+}
+
+// The additional hair volume follows the same local axes as the eyes.
+export function hairVolume(p, style) {
+  const verts = [],
+    indices = [],
+    point = V(),
+    right = p.eyes[0].clone().sub(p.eyes[1]).normalize();
+  function lock(x, y, z, w, h, d, tilt, seed) {
+    const start = verts.length / 3,
+      cols = style === "bob" ? 24 : 10,
+      rows = cols;
+    for (let j = 0; j <= rows; j++)
+      for (let i = 0; i <= cols; i++) {
+        const a = (i / cols) * Math.PI * 2,
+          b = (j / rows) * Math.PI,
+          t = Math.cos(b);
+        const ripple = 1 + 0.018 * Math.sin(5 * a + seed + 3 * t) + 0.016 * Math.sin(8 * a - 4 * t);
+        const r = Math.sin(b) ** (style === "bob" ? 0.68 : 0.9) * ripple;
+        point
+          .copy(p.mid)
+          .addScaledVector(right, x + w * r * Math.cos(a) + tilt * t)
+          .addScaledVector(p.up, y + h * t)
+          .addScaledVector(p.forward, z + d * r * Math.sin(a));
+        verts.push(...point.toArray());
+        if (i && j) {
+          const k = start + j * (cols + 1) + i;
+          indices.push(k - cols - 2, k - cols - 1, k, k - cols - 2, k, k - 1);
+        }
+      }
+  }
+  if (style === "bob") {
+    // A curved part at the crown, falling to a blunt cut at the jaw.
+    const steps = 128,
+      rows = 32;
+    for (let j = 0; j <= rows; j++)
+      for (let i = 0; i <= steps; i++) {
+        const t = j / rows,
+          u = i / steps,
+          side = u * 2 - 1;
+        const a =
+          side * (2.32 + 0.73 * (1 - THREE.MathUtils.smoothstep(t, 0, 0.43)) + 0.05 * Math.sin(t * 6));
+        const drape = Math.sin((Math.min(1, Math.sqrt(t) * 1.65) * Math.PI) / 2);
+        const edge = 0.008 * Math.cos(26 * a + 3 * t) + 0.004 * Math.cos(46 * a - 5 * t);
+        const r = drape * (1 + edge - 0.055 * Math.sin(t * 6.28) - 0.044 * t ** 14);
+        const x = 0.339 * Math.sin(a) * r + 0.034 * (1 - t) ** 3;
+        const y = 0.425 - t * (0.992 - 0.096 * side ** 2 + edge) + 0.009 * Math.sin(14 * a) * t;
+        const z = -0.178 - 0.414 * Math.cos(a) * r - 0.043 * t;
+        point.copy(p.mid).addScaledVector(right, x).addScaledVector(p.up, y).addScaledVector(p.forward, z);
+        verts.push(...point.toArray());
+        if (i && j) {
+          const k = j * (steps + 1) + i;
+          indices.push(k - steps - 2, k - steps - 1, k, k - steps - 2, k, k - 1);
+        }
+      }
+    lock(0, 0.206, -0.196, 0.297, 0.205, 0.362, 0, 4);
+  } else {
+    // A deterministic spiral distributes curls over the scalp.
+    for (let i = 0; i < 520; i++) {
+      const t = 1 - (1.66 * i) / 520,
+        r = Math.sqrt(1 - t * t),
+        a = i * 2.39996;
+      const x = 0.325 * r * Math.cos(a),
+        z = 0.377 * r * Math.sin(a);
+      if (z > 0.04 && t < 0.36 + z * 0.65) continue;
+      if (z > -0.075 && t < -0.19) continue;
+      const size = 0.036 + 0.042 * Math.sin(i * 2.741) ** 2;
+      lock(x, 0.065 + 0.36 * t, z - 0.206, size, size * 1.12, size, 0, i);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}

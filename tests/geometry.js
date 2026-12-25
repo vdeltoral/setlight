@@ -363,3 +363,91 @@ test("Setups saved before focus and black and white still open", () => {
   const c = loadSetup(JSON.stringify(s)).camera;
   assert.ok(!c.focus && !c.mono);
 });
+
+import { roomExample, modelExample } from "../src/examples.js";
+import { walls, space, spaces } from "../src/spaces.js";
+
+test("Studio dimensions, window positions, backdrop transforms and models travel with setup links", async () => {
+  const old = setup();
+  delete old.room;
+  for (const field of ["face", "build", "hairstyle", "outfit"]) delete old.model[field];
+  for (const field of ["visible", "x", "y", "z", "yaw"]) delete old.paper[field];
+  assert.deepEqual(loadSetup(JSON.stringify(old)), setup());
+  for (const key of Object.keys(spaces)) {
+    const s = modelExample("bob-white");
+    s.room = space(key);
+    Object.assign(s.paper, { x: 1, z: 2, y: 8, yaw: 23, visible: key === "white" });
+    constrain(s);
+    assert.deepEqual(await decodeSetup(await encodeSetup(s)), s);
+  }
+  const s = roomExample("loft");
+  const w = s.room.walls.left;
+  w.slots[1] = "small";
+  w.levels[1] = "low";
+  const y = walls(s.room)[1].holes[1].position.y;
+  w.levels[1] = "high";
+  assert.ok(walls(s.room)[1].holes[1].position.y > y);
+  assert.deepEqual(loadSetup(JSON.stringify(s)), s);
+});
+test("Daylight comes from windows, respects shutter time, and stops at closed doors", () => {
+  const s = roomExample("loft");
+  s.gear = [];
+  const lit = illuminate(s);
+  assert.deepEqual(
+    lit.sources.map((l) => l.name),
+    ["Back windows", "Left windows"],
+  );
+  assert.ok(lit.readings().every((v) => v.signal > 0));
+  s.camera.shutter *= 2;
+  near(illuminate(s).readings()[1].signal, lit.readings()[1].signal / 2);
+  s.room.walls.back.slots.fill("door");
+  s.room.walls.left.slots.fill("wall");
+  assert.equal(illuminate(s).sources.length, 0);
+});
+test("Wall paint and clothing change the reflected light", () => {
+  const s = roomExample("white");
+  const bounce = () => illuminate(s).bounces.reduce((v, b) => v.add(b.power), V());
+  const white = bounce();
+  for (const w of Object.values(s.room.walls)) w.paint = "beige";
+  const beige = bounce();
+  assert.ok(white.z > beige.z && beige.x / beige.z > white.x / white.z);
+  s.model.suit = "#000000";
+  const dark = bounce();
+  s.model.suit = "#ffffff";
+  assert.ok(bounce().length() > dark.length());
+});
+test("Malformed rooms and appearance values are rejected", () => {
+  for (const mut of [
+    (s) => (s.room.width = Infinity),
+    (s) => (s.room.height = -1),
+    (s) => (s.room.daylight = 101),
+    (s) => (s.room.walls.right.slots.length = 23),
+    (s) => (s.room.walls.left.paint = "toString"),
+    (s) => (s.room.walls.right.slots[0] = "open"),
+    (s) => s.room.walls.left.levels.pop(),
+    (s) => (s.model.outfit = "no"),
+    (s) => (s.model.hairstyle = "__proto__"),
+    (s) => (s.model.build = 4),
+    (s) => (s.model.face = "other"),
+    (s) => (s.paper.visible = "yes"),
+  ]) {
+    const s = roomExample("home");
+    mut(s);
+    assert.throws(() => loadSetup(JSON.stringify(s)));
+  }
+});
+test("Custom figures deform the mesh without mutating other poses, setups or eye placement", () => {
+  const studio = new Studio();
+  for (const pose of Object.keys(poses)) {
+    const subject = modelExample("bob-white");
+    subject.model.pose = pose;
+    const original = POSES[pose].whole.attributes.position;
+    const before = original.array.slice();
+    studio.set(subject);
+    const g = studio.parts.get("model");
+    assert.notDeepEqual(g.children[0].geometry.attributes.position.array, before);
+    assert.deepEqual(original.array, before);
+    assert.ok(g.children.every((mesh) => !mesh.isMesh || mesh.geometry.index.count % 3 === 0));
+    assert.deepEqual(studio.eyes[0], POSES[pose].eyes[0].clone().applyMatrix4(g.matrixWorld));
+  }
+});

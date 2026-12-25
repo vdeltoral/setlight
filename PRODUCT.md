@@ -24,4 +24,4 @@ Independent lights with adjustable output and color temperature, reflectors, V-f
 
 ## Evidence on Hand
 
-The studio includes a WebGL renderer and a posed MakeHuman figure (CC0). Pricing and license terms are open decisions.
+The studio includes a WebGL renderer and a posed MakeHuman figure (CC0). Setlight is free to run. Rooms, setups and shots stay local. My Studio uses rectangular rooms, four independent walls, fixed window sizes and a movable paper backdrop. Model options include face shape, build, hair, clothing and color.

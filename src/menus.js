@@ -35,7 +35,7 @@ export function installMenus(api, room, inspector, actions) {
     reference,
     compare,
     exportFile,
-    load,
+    applyPreset,
     ruler,
     magnet,
     undo,
@@ -43,11 +43,12 @@ export function installMenus(api, room, inspector, actions) {
     reset,
     open,
     shortcuts,
+    about,
     stripIcon,
   } = actions;
   const current = () => find(api.state(), api.id());
   const inspect = (id, tab = "settings") => {
-    if (api.id() !== id) api.select(id, false);
+    if (inspector.editingRoom || api.id() !== id) api.select(id, false);
     inspector.tab = tab;
     inspector.render(true);
   };
@@ -81,7 +82,7 @@ export function installMenus(api, room, inspector, actions) {
   ];
   function objectItems(o) {
     const items = [];
-    if (o.type !== "paper") {
+    if (o.visible !== false) {
       items.push(
         [() => api.setMode("move"), "Move", "move", false, "G"],
         [() => api.setMode("rotate"), "Rotate", "rotate", false, "R"],
@@ -92,7 +93,7 @@ export function installMenus(api, room, inspector, actions) {
       items.push(null);
     }
     items.push([() => inspect(o.id), roleNames[o.type] + " settings", "adjust"]);
-    if (o.type !== "paper") items.push([() => inspect(o.id, "position"), "Transform", "move"]);
+    if (o.visible !== false) items.push([() => inspect(o.id, "position"), "Transform", "move"]);
     if (aimable(o)) {
       if (o.track || o.aim) items.push([() => api.edit(() => manual(o, "yaw")), "Release target", "aim"]);
       if (!o.track)
@@ -265,7 +266,7 @@ export function installMenus(api, room, inspector, actions) {
       const preset = target.closest(".preset")?.dataset.key;
       const items = preset
         ? [
-            [() => load(setup(preset)), "Load " + presets[preset], "movie"],
+            [() => applyPreset(preset), "Load " + presets[preset], "movie"],
             [() => save(setup(preset)), "Save preset as file", "save"],
             null,
           ]
@@ -287,6 +288,7 @@ export function installMenus(api, room, inspector, actions) {
         ...exports(),
         null,
         [shortcuts, "Shortcuts", "keyboard", false, "?"],
+        [about, "About Setlight", "room"],
       ]);
   }
 

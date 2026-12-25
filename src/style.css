@@ -1432,6 +1432,25 @@ dialog progress {
   margin: 20px;
   accent-color: var(--key);
 }
+dialog:has(.license-text) {
+  width: min(680px, 92vw);
+}
+.license-links {
+  padding: 16px 20px 0;
+}
+.license-links a {
+  color: var(--key);
+}
+.license-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: calc(85dvh - 115px);
+  overflow: auto;
+  padding: 16px 20px;
+  font:
+    13px/1.55 system-ui,
+    sans-serif;
+}
 .shortcuts {
   padding: 12px 20px;
   display: grid;
@@ -1887,5 +1906,133 @@ dialog progress {
 @media (max-height: 560px) and (orientation: landscape) and (max-width: 970px) {
   #mobile button:nth-child(n + 3) {
     display: flex;
+  }
+}
+
+.room-sizes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.room-size {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.room-size .number {
+  width: 100%;
+  min-width: 0;
+}
+.room-size .number input {
+  min-width: 0;
+  width: 100%;
+}
+.studio-options {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.studio-options button:first-child {
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 35px;
+}
+.studio-options .group button:first-child span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.studio-options .muted {
+  font-size: 11.5px;
+}
+.wall-bays {
+  display: flex;
+  gap: 2px;
+  overflow: auto;
+  position: relative;
+  padding: 2px 2px 5px;
+  scrollbar-width: thin;
+}
+.wall-bays button {
+  border-radius: 4px;
+  min-width: 30px;
+  padding: 3px;
+  flex: 1;
+  height: 56px;
+}
+.wall-bays button:focus-visible {
+  outline-offset: -2px;
+}
+.pane-symbol {
+  display: block;
+  width: 100%;
+  max-width: 42px;
+  height: 100%;
+  position: relative;
+}
+.pane-symbol::after {
+  content: "";
+  position: absolute;
+  inset: 3% 5%;
+  background:
+    linear-gradient(90deg, transparent 47%, var(--bar) 47% 53%, transparent 53%),
+    linear-gradient(transparent 47%, var(--bar) 47% 53%, transparent 53%), #aaccea;
+  border: 1px solid var(--well);
+  border-radius: 2px;
+}
+[data-kind="small"] .pane-symbol::after {
+  inset: 35% 19% 35%;
+}
+[data-kind="standard"] .pane-symbol::after {
+  inset: 18% 9% 25%;
+}
+[data-kind="door"] .pane-symbol::after {
+  inset: 22% 15% 0;
+  background: radial-gradient(circle at 78% 54%, #37281e 1px, transparent 2px), #c7a782;
+}
+[data-kind="small"][data-level="high"] .pane-symbol::after {
+  inset: 4% 19% 66%;
+}
+[data-kind="small"][data-level="low"] .pane-symbol::after {
+  inset: 66% 19% 4%;
+}
+[data-kind="standard"][data-level="high"] .pane-symbol::after {
+  inset: 4% 9% 39%;
+}
+[data-kind="standard"][data-level="low"] .pane-symbol::after {
+  inset: 39% 9% 4%;
+}
+[data-kind="wall"] .pane-symbol::after {
+  display: none;
+}
+@media (max-height: 560px) and (orientation: landscape) and (max-width: 549px) {
+  #scenebar {
+    width: 146px;
+  }
+  #scenebar button {
+    padding-inline: 5px;
+  }
+  #scenebar button:first-child svg {
+    display: none;
+  }
+  #list {
+    margin-right: 146px;
+  }
+  aside:has(#scenebar [aria-pressed="true"]) #selection {
+    display: flex;
+  }
+}
+@media (max-width: 1100px) {
+  #scenebar h2 .icon {
+    display: none;
+  }
+  #scenebar button {
+    padding-inline: 7px;
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) and (max-width: 720px) {
+  #scenebar h2 {
+    display: none;
   }
 }

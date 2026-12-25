@@ -55,6 +55,7 @@ export class Photo {
         s.preset,
         s.model,
         s.paper,
+        s.room,
         s.gear.map((o) => [o.id, o.type, o.mod, o.enabled, o.finish]),
       ]);
     if (preview && key === this.previewKey && this.view.w && this.lighting) {
