@@ -25,3 +25,8 @@
 /Setlight.html
   Content-Disposition: attachment; filename="Setlight.html"
   Cache-Control: no-cache, no-transform
+
+# Cloudflare serves the download at the extensionless URL after a redirect.
+/Setlight
+  Content-Disposition: attachment; filename="Setlight.html"
+  Cache-Control: no-cache, no-transform

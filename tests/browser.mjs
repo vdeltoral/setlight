@@ -617,6 +617,8 @@ const sections = {
     const download = page.waitForEvent("download");
     await click(".intro a[download]");
     assert.equal((await download).suggestedFilename(), "Setlight.html");
+    assert.equal(await el('[data-space="loft"] span').first().textContent(), "Airy Studio");
+    assert.equal(await el('[data-space="loft"] span').last().textContent(), "30 × 40 × 10.67 ft");
     await click('[data-space="home"]');
     assert.equal(await el(".space-view").getAttribute("href"), "/studio/#room=home");
     await btn("White");
@@ -685,7 +687,8 @@ const sections = {
     assert.match(await el(".license-text").textContent(), /GNU GENERAL PUBLIC LICENSE/);
     await btn("Close");
     await btn("My Studio");
-    await choose("Studio preset", "Chicago loft");
+    await choose("Studio preset", "Airy Studio");
+    assert.equal(await role("spinbutton", "Room height").inputValue(), "10.67");
     assert.equal((await read()).paper.visible, false);
     const lit = await pixels();
     await number("Daylight", 0);
@@ -750,7 +753,8 @@ const sections = {
     }
     await page.goto(locationOf("#room=loft"));
     await el("#fields [aria-label='Room height']").waitFor();
-    assert.equal(await role("spinbutton", "Room height").inputValue(), "16");
+    assert.equal(await el("#title").inputValue(), "Airy Studio");
+    assert.equal(await role("spinbutton", "Room height").inputValue(), "10.67");
     await page.goto(locationOf("#model=short-white"));
     await el("button.picker[aria-label='Hairstyle, Short crop']").waitFor();
     assert.deepEqual(await read(), after);

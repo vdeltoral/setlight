@@ -21,7 +21,7 @@ export const openings = {
 export const spaces = {
   open: "Open set",
   home: "Home studio",
-  loft: "Chicago loft",
+  loft: "Airy Studio",
   white: "White studio",
   black: "Blackout studio",
 };
@@ -34,7 +34,7 @@ export function space(key) {
   if (key === "open") return null;
   const [width, length, height, paint] = {
     home: [12, 18, 9, "beige"],
-    loft: [30, 40, 16, "white"],
+    loft: [30, 40, 10.67, "white"],
     white: [20, 26, 12, "white"],
     black: [22, 30, 14, "charcoal"],
   }[key];

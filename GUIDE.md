@@ -12,7 +12,7 @@ The last setup autosaves in browser storage when available. Save a setup file be
 
 ## My Studio
 
-Open **My Studio** next to **Add**. **Open set** has no walls. Choose **Home studio**, **Chicago loft**, **White studio** or **Blackout studio** to start with a room. The loft is an example layout with large windows on two walls.
+Open **My Studio** next to **Add**. **Open set** has no walls. Choose **Home studio**, **Airy Studio**, **White studio** or **Blackout studio** to start with a room. Airy Studio has windows on the left and back walls.
 
 1. Set width, length and ceiling height. The **ft** or **m** button below the studio switches units.
 2. Select a wall and its finish. The sections run from left to right when facing that wall from inside the room.
