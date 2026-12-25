@@ -33,7 +33,10 @@ function updateSteps() {
   next.disabled = gallery.scrollLeft >= gallery.scrollWidth - gallery.clientWidth - 1;
 }
 for (const caption of gallery.querySelectorAll("span")) {
-  caption.append($(".intro .primary svg").cloneNode(true));
+  caption.insertAdjacentHTML(
+    "beforeend",
+    '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#arrow" /></svg>',
+  );
 }
 for (const [index, button] of [previous, next].entries()) {
   button.addEventListener("click", () => {

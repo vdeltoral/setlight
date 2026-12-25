@@ -613,9 +613,13 @@ const sections = {
     const ready = () => el('.live #portrait[aria-busy="false"]').waitFor();
     await ready();
     assert.equal(await el("#gallery a").count(), 14);
-    assert.equal(await el(".github").getAttribute("href"), "https://github.com/vdeltoral/setlight");
+    assert.equal(await el('#gallery use[href="#arrow"]').count(), 14);
+    const github = role("link", "Check out on GitHub");
+    assert.equal(await github.getAttribute("href"), "https://github.com/vdeltoral/setlight");
+    assert.equal(await el(".actions .primary").getAttribute("href"), "/studio/");
+    assert.equal(await el('a[href="/studio/"] svg').count(), 0);
     const download = page.waitForEvent("download");
-    await click(".intro a[download]");
+    await click(".end-copy a[download]");
     assert.equal((await download).suggestedFilename(), "Setlight.html");
     assert.equal(await el('[data-space="loft"] span').first().textContent(), "Airy Studio");
     assert.equal(await el('[data-space="loft"] span').last().textContent(), "30 × 40 × 10.67 ft");
@@ -640,11 +644,17 @@ const sections = {
     assert.equal(await el("#angle").inputValue(), "-82");
     assert.equal(await el("#power").inputValue(), "85");
 
-    for (const width of [1280, 980, 768, 390, 320]) {
+    for (const width of [1280, 980, 768, 390, 375, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await redraw();
+      assert.ok(await github.locator("svg").isVisible(), "GitHub logo at " + width);
+      assert.equal((await github.boundingBox()).y, (await el(".actions .primary").boundingBox()).y);
       const overflow = await page.evaluate(() =>
-        [...document.querySelectorAll("html, .preview, .preview button, .inspector, .sliders, .top .wrap")]
+        [
+          ...document.querySelectorAll(
+            "html, .actions, .preview, .preview button, .inspector, .sliders, .top .wrap",
+          ),
+        ]
           .filter((n) => n.scrollWidth > n.clientWidth + 1)
           .map((n) => n.outerHTML.slice(0, 80)),
       );

@@ -1322,7 +1322,13 @@ footer .brand {
     padding: 0 11px;
     font-size: 0.875rem;
   }
-  .actions .button:not(.primary) svg,
+  .actions {
+    gap: 8px;
+  }
+  .actions .button {
+    padding-inline: 8px;
+    gap: 6px;
+  }
   .sources button[data-light] .icon {
     display: none;
   }
@@ -1348,19 +1354,6 @@ footer .brand {
   }
 }
 
-.github {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  justify-content: center;
-  min-height: 40px;
-  font-size: 0.96rem;
-  font-weight: 560;
-  text-decoration: none;
-}
-.github:hover {
-  color: var(--key);
-}
 .spaces {
   display: grid;
   grid-template-columns: minmax(300px, 0.98fr) minmax(0, 1.73fr);
@@ -1454,9 +1447,6 @@ footer .brand {
   margin-right: auto;
 }
 @media (max-width: 1050px) {
-  .github span {
-    display: none;
-  }
   .top nav {
     gap: 20px;
   }
@@ -1501,13 +1491,6 @@ footer .brand {
   }
 }
 @media (max-width: 760px) {
-  .top .button {
-    margin-left: 0;
-  }
-  .github {
-    margin-left: auto;
-    min-width: 32px;
-  }
   .top nav {
     flex-wrap: wrap;
     gap: 2px 14px;
@@ -1564,18 +1547,12 @@ footer .brand {
   .top .button {
     padding-inline: 8px;
   }
-  .top .button .icon {
-    display: none;
-  }
   .top .brand {
     font-size: 1rem;
     gap: 4px;
   }
   .brand svg {
     width: 23px;
-  }
-  .top .github svg {
-    width: 20px;
   }
   footer {
     gap: 11px;

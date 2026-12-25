@@ -61,15 +61,28 @@ async function landing(viewport, deviceScaleFactor) {
 }
 const jobs = {
   async readme() {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, reducedMotion: "reduce" });
-    await page.goto(pathToFileURL(resolve("index.html")).href + "#room=loft");
-    await page.locator('[aria-label="Room height"]').waitFor();
+    const page = await browser.newPage({
+      viewport: { width: 1440, height: 960 },
+      deviceScaleFactor: 2,
+      reducedMotion: "reduce",
+    });
+    await page.goto(pathToFileURL(resolve("index.html")).href + "#preset=warm");
+    await page.locator('[data-key="warm"][aria-pressed="true"]').waitFor();
+    await page.locator('button[data-id="key"][aria-pressed="true"]').waitFor();
+    await page.getByRole("spinbutton", { name: "Temperature", exact: true }).waitFor();
+    // Frame both lights and the camera without covering the model with measurements.
+    await page.mouse.move(120, 154);
+    await page.mouse.wheel(0, -300);
+    await page.mouse.down();
+    await page.mouse.move(168, 154, { steps: 6 });
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
     await page.waitForFunction(
       () => document.querySelector("#progress").getAttribute("aria-valuenow") === "100",
     );
     await page.waitForTimeout(350);
-    await page.screenshot({ path: "tests/.cache/loft.png" });
-    execFileSync("cwebp", ["-quiet", "-q", "91", "tests/.cache/loft.png", "-o", "assets/studio.webp"]);
+    await page.screenshot({ path: "tests/.cache/readme.png" });
+    execFileSync("cwebp", ["-quiet", "-q", "91", "tests/.cache/readme.png", "-o", "assets/studio.webp"]);
     await page.close();
   },
   async examples() {
@@ -132,7 +145,7 @@ const jobs = {
     const page = await landing({ width: 1200, height: 630 }, 1);
     await page.addStyleTag({
       content: `
-        .top nav,.top button,.top .button,.top .github,.intro p,.actions{display:none!important}
+        .top nav,.top button,.top .button,.intro p,.actions{display:none!important}
         .top .wrap{justify-content:center}
         .hero{padding-top:32px}
         .preview{margin-top:36px;max-width:1000px}
