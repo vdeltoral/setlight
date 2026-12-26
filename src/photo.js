@@ -3,10 +3,10 @@ import { Engine, View, PASSES } from "./engine.js";
 import { at, axes, optics, clamp, modelScale, cameraFocus, apertureRadius } from "./setup.js";
 import { illuminate } from "./light.js";
 
-// Fast light sweeps and fine projected patterns need less persistence than
-// the small, noisy changes from moving a reflector.
+// How many passes of bounced light a glide frame may hold on to. A fast sweep
+// needs a shorter memory than the small changes from moving a reflector.
 function persistence(before, after, head) {
-  if (before.length !== after.length) return 2;
+  if (before.length !== after.length) return 4;
   let change = 0;
   for (const [i, l] of after.entries()) {
     const old = before[i];
@@ -22,7 +22,7 @@ function persistence(before, after, head) {
       : 3 * travel + 1.4 * turn + 0.4 * roll;
     change = Math.max(change, motion, power);
   }
-  return 2 / (0.095 + Math.min(1.4, change));
+  return 6 / (0.095 + Math.min(1.4, change));
 }
 
 export class Photo {
@@ -35,6 +35,8 @@ export class Photo {
     this.view = new View(this.camera);
     this.engine.views = [this.view];
     this.step = 2;
+    this.effort = 0.8;
+    this.level = 4;
   }
   resize(width, height) {
     const w = Math.max(2, Math.round(width)),
@@ -60,9 +62,19 @@ export class Photo {
         s.room,
         s.gear.map((o) => [o.id, o.type, o.mod, o.grid, o.enabled, o.finish]),
       ]);
+    const lens = JSON.stringify(s.camera);
     if (preview && key === this.previewKey && this.view.w && this.lighting) {
+      // A pause ends the drag. The next one may use more points again.
+      if (this.view.count) this.level = 4;
       e.hold(this.view, this.lighting);
-    } else this.view.clearPreview();
+      // The carry belongs to the framing it came from.
+      if (lens !== this.lensKey) this.view.keep = 0;
+    } else {
+      this.view.clearPreview();
+      this.level = 4;
+    }
+    this.lensKey = lens;
+    this.view.primed = 0;
     this.previewKey = key;
     const c = s.camera,
       { fov, aspect } = optics(c),
@@ -81,34 +93,55 @@ export class Photo {
     const focus = cameraFocus(s),
       radius = apertureRadius(c),
       spread = (2 * radius * this.view.h) / (2 * Math.tan(((fov / 2) * Math.PI) / 180) * focus);
-    this.lighting.lens = spread > 0.8 ? { radius, focus } : null;
+    this.lighting.lens = spread > 0.8 ? { radius, focus, spread } : null;
     this.headRadius = 0.62 * modelScale(s.model);
     // The backdrop may move under the model without a fresh start. Its shadows
     // need to catch up sooner than the light on the face.
     const shift = ["x", "y", "z"].reduce((sum, k) => sum + Math.abs(paper[k] - (this.paper ?? paper)[k]), 0);
     this.paper = paper;
-    this.view.persistence = persistence(e.sources, this.lighting.sources, this.studio.head);
+    this.view.reach = persistence(e.sources, this.lighting.sources, this.studio.head);
     this.view.shift = shift;
     e.sources = this.lighting.sources;
     e.reset();
   }
-  render(batch) {
-    const e = this.engine;
+  options() {
     // The landing page renders two portraits with shared shader uniforms.
-    e.setFigure(this.studio.eyes, this.studio.forward);
-    e.batch = batch;
-    e.frame({
+    this.engine.setFigure(this.studio.eyes, this.studio.forward);
+    return {
       env: this.lighting,
       headCenter: this.studio.head,
       headRadius: this.headRadius,
       sampleOffset: this.view.offset,
+    };
+  }
+  render(batch) {
+    this.engine.batch = batch;
+    this.engine.frame(this.options());
+    this.show();
+  }
+  // Draw the current moment of an edit.
+  glide(elapsed = 16) {
+    const { view, engine } = this;
+    view.keep *= Math.exp(-elapsed / 110);
+    // Share the effort between the lights. The first frame has no bounced
+    // light from earlier ones to build on.
+    const lights = Math.max(1, engine.sources.length);
+    // During one drag the number of points only goes down. Going back and forth
+    // would show as flicker.
+    this.level = Math.min(this.level, clamp(Math.round((this.effort * 4) / lights), 1, 4));
+    engine.glideFrame(view, this.options(), {
+      points: 2 * this.level,
+      bounces: view.gathered ? clamp(Math.round((this.effort * 3) / lights), 1, 3) : 6,
     });
-    e.show(this.view, this.lighting, !!this.previewKey);
-    this.progress?.(this.view.count / PASSES, this.view.history && performance.now() - this.changedAt < 140);
+    this.show(true);
+  }
+  show(moving = false) {
+    this.engine.show(this.view, this.lighting);
+    this.progress?.(this.view.count / PASSES, moving);
   }
   // Redraw the finished samples, for a change in how they are displayed.
   repaint() {
-    if (this.lighting && this.view.count) this.engine.show(this.view, this.lighting, !!this.previewKey);
+    if (this.lighting && (this.view.count || this.view.lit)) this.engine.show(this.view, this.lighting);
   }
   // Read the photograph itself, without an exposure overlay.
   clean(read) {
@@ -127,34 +160,58 @@ export class Photo {
     // A resized canvas is blank. Fill it before the browser paints.
     if (this.lighting && this.view.w && !this.view.count && this.drawn !== this.view.g) {
       this.drawn = this.view.g;
-      this.render(2);
+      if (this.previewKey) this.glide();
+      else this.render(2);
     }
     if (this.request) return;
     let last = 0,
       slow = 0;
     const tick = (now) => {
       this.request = 0;
-      if (!this.engine.busy || !this.view.w) return;
-      if (last && this.view.count > 0) {
-        const dt = now - last;
-        this.step = clamp(this.step + (dt < 19 ? 0.35 : dt > 32 ? -1 : 0), 1, 7);
-        // At the smallest batch the only thing left to give up is resolution.
-        slow = this.step === 1 && dt > 45 && dt < 1000 ? slow + 1 : 0;
-        if (slow === 10) {
-          slow = 0;
-          this.onslow?.();
-          if (!this.view.count) return this.start();
+      const { view, engine } = this;
+      if (!view.w || !this.lighting) return;
+      const dt = last ? now - last : 16;
+      if (engine.busy) {
+        // Finish the photograph once the input pauses.
+        const moving = this.previewKey && (!view.lit || now - this.changedAt < 70);
+        if (last && dt < 1000) {
+          this.step = clamp(this.step + (dt < 19 ? 0.35 : dt > 32 ? -1 : 0), 1, 7);
+          this.effort = clamp(this.effort + (dt < 19 ? 0.05 : dt > 32 ? -0.15 : 0), 0.25, 1);
+          // At the least effort the only thing left to give up is resolution.
+          slow = (moving ? this.effort === 0.25 : this.step === 1) && dt > 45 ? slow + 1 : 0;
+          if (slow === 10) {
+            slow = 0;
+            this.onslow?.();
+            if (!view.count) return this.start();
+          }
         }
-      }
-      // Keep the work per frame steady between pointer events. Larger batches
-      // can refine the final position after the input pauses.
-      const moving = this.view.history && now - this.changedAt < 55;
-      const first = this.view.history ? 2 : clamp(Math.floor(10 / (1 + this.engine.sources.length)), 2, 6);
-      this.render(this.view.count === 0 ? first : Math.min(moving ? 2 : 7, Math.round(this.step)));
+        if (moving) this.glide(dt);
+        else {
+          view.keep *= Math.exp(-dt / 110);
+          this.render(Math.round(this.step));
+        }
+      } else if (this.previewKey && view.primed < PASSES) this.prime();
+      else return;
       last = now;
-      if (this.engine.busy) this.request = requestAnimationFrame(tick);
+      this.request = requestAnimationFrame(tick);
     };
     this.request = requestAnimationFrame(tick);
+  }
+  // The photograph is finished. Bring the glide frame behind it up to the same
+  // quality, so that the next edit starts from a match.
+  prime() {
+    const { view } = this;
+    view.reach = PASSES / 2;
+    view.shift = 0;
+    // Draw it every time. An edit may come at any moment, and the difference is
+    // measured from the last frame drawn. The direct light stays the same.
+    this.engine.glideFrame(view, this.options(), {
+      points: 8,
+      bounces: 8,
+      relight: !view.primed,
+      fine: true,
+    });
+    view.primed += 8;
   }
   stop() {
     cancelAnimationFrame(this.request);

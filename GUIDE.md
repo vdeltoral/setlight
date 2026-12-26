@@ -111,7 +111,7 @@ The **Overlays** menu has the composition grid, false color and a clipping warni
 
 ## Reading the preview
 
-The studio view uses work lights. Judge exposure in the camera view. While you adjust a light or reflector, the preview blends recent lighting samples to keep shadows steady. When you stop, the renderer finishes 128 samples at the new position. Let the yellow bar finish before capturing a comparison. Exports always use a fresh render.
+The studio view uses work lights. Judge exposure in the camera view. While you adjust something, the preview uses a faster estimate of the light, so shadows can look slightly softer or harder than in the finished picture. When you stop, the renderer finishes 128 samples at the new position. Let the yellow bar finish before capturing a comparison. Exports always use a fresh render.
 
 Setlight supports up to 12 lights and 24 pieces of gear in total. Light bounces between the walls, ceiling, floor, paper, V-flats and reflectors until they absorb it. A white room fills the shadows and a black room keeps them. The model's skin and clothing also reflect light onto each other.
 

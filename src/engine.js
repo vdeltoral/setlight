@@ -1,8 +1,10 @@
 // Progressive light simulation. Each pass picks one point on the light and up
 // to four bounce points, draws a hard shadow map from each, and adds the result.
+// While something moves, a glide frame takes over. It draws every frame with the
+// same points on the light and in the lens, so nothing shimmers. See glideFrame.
 // Successive passes average into true soft shadows and bounced light.
 import * as THREE from "three";
-import { emissionGLSL, minDistanceSq, sampleSource, PASSES } from "./emitters.js";
+import { emissionGLSL, minDistanceSq, sampleSource, spots, PASSES } from "./emitters.js";
 export { PASSES };
 
 export const LAYER = { view: 0, caster: 1, fixture: 2, fine: 3, coarse: 4, set: 5 }; // set: seen only in the room view
@@ -63,7 +65,7 @@ export function surface({
       in vec3 wp, wn, local, viewLocal;
       uniform vec3 color, glow; uniform float id, rough, spec, hairStyle;
       uniform vec3 eyes[2], eyeForward;
-      uniform bool emitting, reflection; uniform int kind, gobo;
+      uniform bool emitting, reflection, trace; uniform int kind, gobo;
       uniform vec2 cone, extent; uniform float goboScale, focus, level, grid; uniform vec4 bright;
       ${emissionGLSL}
       ${frameGLSL}
@@ -80,6 +82,7 @@ export function surface({
                    mix(mix(grain(i+c),grain(i+c+a),f.x),mix(grain(i+c+b),grain(i+1.),f.x),f.y),f.z);
       }
       void main(){
+        if(trace){ oPos = vec4(wp,id); return; }
         vec3 n = normalize(wn); if(!gl_FrontFacing) n = -n;
         vec3 c = color; float r = rough, s = spec, materialId = id;
         if(emitting && gl_FrontFacing){
@@ -171,6 +174,7 @@ export function surface({
 }
 const shared = {
   reflection: { value: false },
+  trace: { value: false },
   eyes: { value: [new THREE.Vector3(), new THREE.Vector3()] },
   eyeForward: { value: new THREE.Vector3(0, 0, 1) },
 };
@@ -233,6 +237,7 @@ const lightMaterial = new THREE.ShaderMaterial({
     radiusSq: { value: 0 },
     texelAngle: { value: 0 },
     soft: { value: 2 },
+    cell: { value: 0 },
     cone: { value: new THREE.Vector2() },
     gobo: { value: 0 },
     goboScale: { value: 1 },
@@ -245,7 +250,7 @@ const lightMaterial = new THREE.ShaderMaterial({
     out vec4 o; in vec2 uv0; uniform sampler2D gPos,gNor,gAlb,mapA,mapB; uniform mat4 mA,mB,clip; uniform int kind, gobo, useA;
     uniform vec3 lp,lf,lr,lu,intensity,eye;
     uniform vec2 cone,projectionShift,turn;
-    uniform float lobe, soft, goboScale, grid;
+    uniform float lobe, soft, cell, goboScale, grid;
     uniform vec3 origin, gate, bounceNormal; uniform float radiusSq, texelAngle;
     ${emissionGLSL}
     ${frameGLSL}
@@ -262,7 +267,7 @@ const lightMaterial = new THREE.ShaderMaterial({
     float lobeAt(float x, float w){ return exp(-.5*x*x/(w*w))/(w*2.5066283); }
     // Marschner's fibre model. A strand reflects light into a cone around its
     // length: a white highlight, and a broader one tinted by the pigment.
-    vec3 strands(vec3 n, vec3 v, vec3 l, vec4 al, float r){
+    vec3 strands(vec3 n, vec3 v, vec3 l, vec4 al, float r, float wide){
       vec3 t, b;
       frame(n,t,b);
       float a = (al.a-.5)*6.2831853;
@@ -273,11 +278,13 @@ const lightMaterial = new THREE.ShaderMaterial({
       float around = sqrt(clamp(.5+.5*dot(lp,vp)/sqrt(max(dot(lp,lp)*dot(vp,vp),1e-5)),0.,1.));
       float f = .046+.954*pow(1.-clamp(cd*around,0.,1.),5.);
       vec3 pigment = pow(al.rgb,vec3(.4/max(cd,.3)));
-      vec3 shine = vec3(f*around*.14*lobeAt(along-.06,.13)) + pigment*.05*around*lobeAt(along+.1,.26);
+      vec3 shine = vec3(f*around*.14*lobeAt(along-.06,length(vec2(.13,wide)))) + pigment*.05*around*lobeAt(along+.1,length(vec2(.26,wide)));
       return al.rgb*(.85/PI) + shine/max(cd*cd,.2);
     }
-    vec3 reflectance(vec3 n, vec3 v, vec3 l, float nl, vec4 al, float r, float id){
-      if(id == ${MAT.hair}.) return strands(n,v,l,al,r);
+    // "wide" is the angular radius of the patch that a point on the light stands for.
+    vec3 reflectance(vec3 n, vec3 v, vec3 l, float nl, vec4 al, float r, float id, float wide){
+      if(id == ${MAT.hair}.) return strands(n,v,l,al,r,.5*wide);
+      r = sqrt(min(1.,r*r+.5*wide));
       vec3 h = normalize(l+v);
       float nh = clamp(dot(n,h),0.,1.), nv = max(dot(n,v),.001);
       float f = al.a + (1.-al.a)*pow(1.-clamp(dot(v,h),0.,1.),5.);
@@ -295,6 +302,50 @@ const lightMaterial = new THREE.ShaderMaterial({
       if(q.w<=0. || edge>=1. || abs(s.z)>=1.) return 0.;
       coverage = 1.-smoothstep(.67,.99,edge);
       return distance(p,from)-texture(m,s.xy*.5+.5).r;
+    }
+    // How far along a ray the plane of the surface lies. The body curves, so trust
+    // the plane only near the point, "off" being the distance to the side.
+    float expected(vec3 N, vec3 ray, float plane, float away, float off){
+      float facing = dot(N,ray), limit = min(3.*off,.12);
+      float far = facing<0. ? plane/facing*length(ray) : 1e6;
+      return clamp(far,away-limit,away+limit)-.03*off;
+    }
+    // The share of a small disc of the light that a surface can see. Looks for what
+    // stands in the way, then averages over the blur that its distance gives.
+    // Each lookup is compared with the plane of the surface, not with its centre,
+    // so a slanted surface never shadows itself.
+    float seen(sampler2D m, mat4 M, vec3 from, vec3 p, vec3 N, float bias, out float coverage){
+      vec4 q = M*vec4(p,1.);
+      vec2 c = q.xy/q.w;
+      float edge = max(abs(c.x),abs(c.y));
+      coverage = 0.;
+      if(q.w<=0. || edge>=1. || abs(q.z/q.w)>=1.) return 0.;
+      coverage = 1.-smoothstep(.67,.99,edge);
+      vec3 X = vec3(M[0].x,M[1].x,M[2].x), Y = vec3(M[0].y,M[1].y,M[2].y), Z = vec3(M[0].w,M[1].w,M[2].w);
+      float f = length(X), plane = dot(N,p-from), away = distance(p,from);
+      vec3 axis = Z+(X*c.x+Y*c.y)/(f*f);
+      float total = 0., found = 0., least = 6./float(textureSize(m,0).x);
+      // Right beside the edge of a shirt the blur is close to nothing. Keep it
+      // wide enough to hide the cells of the shadow map.
+      float reach = max(least,cell*f*(1./max(q.w-1.6,.3*q.w)-1./q.w));
+      for(int j=0; j<10; j++){
+        vec2 d = reach*sqrt((float(j)+.5)/10.)*vec2(cos(float(j)*2.39996+turn.y*6.2831853),sin(float(j)*2.39996+turn.y*6.2831853));
+        vec3 ray = axis+(X*d.x+Y*d.y)/(f*f);
+        float near = texture(m,(c+d)*.5+.5).r;
+        if(near < expected(N,ray,plane,away,length(d)*q.w/f)-bias){
+          // Behind two things, the closer one shapes the shadow.
+          float z = near/length(ray), k = z*z*z*z*z*z;
+          total += k*z; found += k;
+        }
+      }
+      if(found==0.) return 1.;
+      float z = total/found, blur = clamp(cell*f*max(0.,1./z-1./q.w),least,reach), open = 0.;
+      for(int j=0; j<16; j++){
+        vec2 d = blur*sqrt((float(j)+.5)/16.)*vec2(cos(float(j)*2.39996+turn.y*6.2831853),sin(float(j)*2.39996+turn.y*6.2831853));
+        vec3 ray = axis+(X*d.x+Y*d.y)/(f*f);
+        if(texture(m,(c+d)*.5+.5).r >= expected(N,ray,plane,away,length(d)*q.w/f)-bias) open++;
+      }
+      return open/16.;
     }
     // What the sampled point sends along -L, before anything blocks it.
     float sent(vec3 L, float cl, float d2){
@@ -316,15 +367,17 @@ const lightMaterial = new THREE.ShaderMaterial({
       // resolution never draws a line across the model's neck.
       float slope = sqrt(max(0.,1.-nl*nl)), visible = 0., coverage = 0.;
       if(useA==1){
-        float gap = depthGap(mapA,mA,lp,P+N*(.001+.0015*slope),coverage);
-        if(gap<=.0018) visible = coverage;
+        vec3 Q = P+N*(.001+.0015*slope);
+        if(cell>0.) visible = seen(mapA,mA,lp,Q,N,.0018,coverage)*coverage;
+        else if(depthGap(mapA,mA,lp,Q,coverage)<=.0018) visible = coverage;
       }
       if(coverage<1.){
         // At the far side of a room one window-map texel can span
         // several inches. Scale the normal bias with its footprint.
         float bias = .003 + .65*slope*sqrt(d2)*cl*texelAngle;
         float unused;
-        if(depthGap(mapB,mB,lp,P+N*bias,unused)<=.006) visible += 1.-coverage;
+        if(cell>0.) visible += (1.-coverage)*seen(mapB,mB,lp,P+N*bias,N,.006,unused);
+        else if(depthGap(mapB,mB,lp,P+N*bias,unused)<=.006) visible += 1.-coverage;
       }
       return e*visible*nl;
     }
@@ -335,10 +388,11 @@ const lightMaterial = new THREE.ShaderMaterial({
     vec3 scatter(vec3 P, vec3 N, float here){
       const vec3 len = vec3(.00525,.00213,.00138);
       // Rotate one even sequence by a random amount per pixel (PCG2D).
-      uvec2 h = uvec2(gl_FragCoord.xy)*1664525u+1013904223u;
+      // A glide frame has softer shadows to start with, and skips the grain.
+      uvec2 h = cell>0. ? uvec2(0u) : uvec2(gl_FragCoord.xy)*1664525u+1013904223u;
       h.x += h.y*1664525u; h.y += h.x*1664525u; h ^= h>>16u;
       h.x += h.y*1664525u; h.y += h.x*1664525u; h ^= h>>16u;
-      vec3 t, b, sum = vec3(0.);
+      vec3 t, b, sum = vec3(0.), whole = vec3(0.);
       frame(N,t,b);
       // One point at the reach of each colour, weighted for all three.
       for(int j=0; j<3; j++){
@@ -354,10 +408,12 @@ const lightMaterial = new THREE.ShaderMaterial({
         vec2 uv = q.xy/q.w*.5+.5;
         vec4 S = texture(gPos,uv);
         bool off = any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.)));
+        whole += weight;
         sum += weight*(off || S.w!=${MAT.skin}. || distance(S.xyz,Q)>.6*r+.004
           ? here : arrive(S.xyz,texture(gNor,uv).xyz));
       }
-      return sum;
+      // Too few points would tint the skin. Balance the colours in a glide frame.
+      return cell>0. ? sum/whole : sum;
     }
     void main(){
       vec4 p = texture(gPos,uv0);
@@ -367,7 +423,7 @@ const lightMaterial = new THREE.ShaderMaterial({
       vec3 P = p.xyz, N = nr.xyz, L = lp-P;
       float d2 = dot(L,L);
       L /= max(sqrt(d2),.0001);
-      float nl = dot(N,L), cl = dot(-L,lf);
+      float nl = dot(N,L), cl = dot(-L,lf), wide = cell/sqrt(max(d2,.01));
       bool skin = p.w == ${MAT.skin}.;
       if(cl<=0. || (nl<=0. && (!skin || kind==3))) discard;
       vec3 V = normalize(eye-P);
@@ -387,13 +443,13 @@ const lightMaterial = new THREE.ShaderMaterial({
         if(open<=0.) discard;
         // A finite patch approaches a disc in the near field.
         float e = open/9.*pow(cl,lobe)*(lobe+1.)*.5 / (d2+radiusSq);
-        o = vec4(reflectance(N,V,L,nl,al,nr.a,p.w)*intensity*e*nl,0.);
+        o = vec4(reflectance(N,V,L,nl,al,nr.a,p.w,0.)*intensity*e*nl,0.);
         return;
       }
       float e = arrive(P,N);
       vec3 light = vec3(0.);
       if(e>0.){
-        light = reflectance(N,V,L,nl,al,nr.a,p.w)*e;
+        light = reflectance(N,V,L,nl,al,nr.a,p.w,wide)*e;
         // Scattering replaces the diffuse part, and leaves the shine sharp.
         if(skin) light -= al.rgb*(e*(1.-al.a)/PI);
       }
@@ -414,44 +470,43 @@ const lightMaterial = new THREE.ShaderMaterial({
     }`,
 });
 
-// The preview carries linear light between edits. Alpha holds the distance to
-// the visible surface so a moving panel cannot leave an afterimage on the model.
-// The distance is negative on the backdrop, which may itself move.
-const previewMaterial = new THREE.ShaderMaterial({
+// Bounced light is soft and dim. Glide frames gather it over many frames. Alpha
+// holds the distance to the visible surface so a moving panel cannot leave an
+// afterimage on the model. It is negative on the backdrop, which may itself move.
+const gatherMaterial = new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3,
   depthTest: false,
   depthWrite: false,
   uniforms: {
-    sum: { value: null },
+    fresh: { value: null },
     surface: { value: null },
-    previous: { value: null },
     normals: { value: null },
     albedo: { value: null },
+    previous: { value: null },
     radius: { value: 0 },
     eye: { value: new THREE.Vector3() },
     lastEye: { value: new THREE.Vector3() },
     lastClip: { value: new THREE.Matrix4() },
     reproject: { value: false },
-    scale: { value: 1 },
     weight: { value: 0 },
-    shift: { value: 0 },
+    shift: { value: 1 },
   },
   vertexShader: quadVert,
   fragmentShader: `
     out vec4 o; in vec2 uv0;
-    uniform sampler2D sum, surface, previous, normals, albedo;
-    uniform float radius;
-    uniform float scale, weight, shift; uniform bool reproject;
+    uniform sampler2D fresh, surface, normals, albedo, previous;
+    uniform float radius, weight, shift; uniform bool reproject;
     uniform vec3 eye, lastEye; uniform mat4 lastClip;
-    // Filter only fresh, undersampled lighting. Reject other surfaces and
-    // restore the local material so detail in the skin and clothing survives.
-    vec3 smoothLight(vec4 P,vec3 color){
-      if(radius<=0. || P.a==${MAT.eye}. || P.a==${MAT.hair}. || P.a==0.) return color;
+    // Reject other surfaces and restore the local material, so that detail in
+    // the skin and clothing survives the blur.
+    vec3 smoothLight(vec4 P){
+      vec3 color=texture(fresh,uv0).rgb;
+      if(P.a==${MAT.eye}. || P.a==${MAT.hair}. || P.a==0.) return color;
       vec3 N=texture(normals,uv0).xyz;
       vec3 base=max(texture(albedo,uv0).rgb,vec3(.02));
       vec3 accum=1.5*color/base;
       float total=1.5;
-      vec2 texel=radius/vec2(textureSize(sum,0));
+      vec2 texel=radius/vec2(textureSize(fresh,0));
       vec2 dir=vec2(1.,0.);
       for(int i=0;i<12;i++){
         float f=(float(i)+.5)/12.;
@@ -462,7 +517,7 @@ const previewMaterial = new THREE.ShaderMaterial({
         float k=smoothstep(.95,.999,dot(n,N))*(1.-smoothstep(.008,.05,abs(dot(N,samplePos.xyz-P.xyz))));
         if(samplePos.a!=P.a || k<=0.)continue;
         k*=1.-.72*f;
-        accum+=k*texture(sum,p).rgb/max(texture(albedo,p).rgb,vec3(.02));
+        accum+=k*texture(fresh,p).rgb/max(texture(albedo,p).rgb,vec3(.02));
         total+=k;
       }
       return base*accum/total;
@@ -471,7 +526,7 @@ const previewMaterial = new THREE.ShaderMaterial({
       vec4 P=texture(surface, uv0);
       float d=P.a>0.?distance(P.xyz,eye):0.;
       bool paper=P.a==${MAT.paper}.;
-      o=vec4(smoothLight(P,texture(sum,uv0).rgb)*scale,paper?-d:d);
+      o=vec4(smoothLight(P),paper?-d:d);
       if(weight<=0. || d<=0.) return;
       vec2 uv=uv0;
       if(reproject){
@@ -486,6 +541,115 @@ const previewMaterial = new THREE.ShaderMaterial({
       o.rgb=mix(o.rgb,prior.rgb,weight*visible);
     }`,
 });
+// The light is worked out once for each pixel, from the middle of the lens.
+// Every point in the lens then sees the same lit surfaces from its own side.
+// This finds which pixel each one sees, and stores the step to it in a byte
+// each way. The steps stay the same until something in the shot moves.
+const LOOKS = 16,
+  PAIRS = LOOKS / 2;
+const lookMaterial = new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  depthTest: false,
+  depthWrite: false,
+  transparent: true,
+  blending: THREE.CustomBlending,
+  blendEquation: THREE.AddEquation,
+  blendSrc: THREE.OneFactor,
+  blendDst: THREE.OneFactor,
+  blendSrcAlpha: THREE.OneFactor,
+  blendDstAlpha: THREE.OneFactor,
+  uniforms: {
+    hit: { value: null },
+    surface: { value: null },
+    clip: { value: new THREE.Matrix4() },
+    eye: { value: new THREE.Vector3() },
+    pixel: { value: 0 },
+    blur: { value: 0 },
+    second: { value: false },
+  },
+  vertexShader: quadVert,
+  fragmentShader: `
+    out vec4 o; in vec2 uv0;
+    uniform sampler2D hit, surface;
+    uniform mat4 clip; uniform vec3 eye; uniform float pixel, blur; uniform bool second;
+    void main(){
+      vec4 P = texture(hit,uv0);
+      if(P.w<.5) discard;
+      vec4 q = clip*vec4(P.xyz,1.);
+      vec2 size = vec2(textureSize(surface,0)), at = (q.xy/q.w*.5+.5)*size-.5;
+      float foot = pixel*distance(P.xyz,eye), least = 1e9;
+      ivec2 here = ivec2(gl_FragCoord.xy), best = here;
+      // Prefer the pixel it falls in. At an edge that may be another surface,
+      // or the middle of the lens may not see this point at all. Then borrow
+      // from the closest part of the same surface.
+      for(int j=0; j<25; j++){
+        float reach = j<9 ? 1. : (blur+1.5)*float(j-8)/10.;
+        vec2 d = j<9 ? vec2(j%3-1,j/3-1) : reach*vec2(cos(float(j)*2.39996),sin(float(j)*2.39996));
+        ivec2 t = ivec2(round(at+d));
+        if(any(lessThan(t,ivec2(0))) || any(greaterThanEqual(t,ivec2(size)))) continue;
+        vec4 S = texelFetch(surface,t,0);
+        if(S.w!=P.w) continue;
+        float far = distance(S.xyz,P.xyz)/foot+.5*length(vec2(t)-at);
+        if(far<least){ least = far; best = t; }
+        if(j==8 && least<4.) break;
+      }
+      vec2 way = (clamp(vec2(best-here),-126.,126.)+128.)/255.;
+      o = second ? vec4(0.,0.,way) : vec4(way,0.,0.);
+    }`,
+});
+const lensMaterial = new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  depthTest: false,
+  depthWrite: false,
+  uniforms: {
+    direct: { value: null },
+    bounced: { value: null },
+    looks: { value: [] },
+    count: { value: LOOKS },
+  },
+  vertexShader: quadVert,
+  fragmentShader: `
+    out vec4 o; uniform float count; uniform sampler2D direct, bounced, looks[${PAIRS}];
+    vec3 sum = vec3(0.);
+    void add(vec2 way){
+      // Nothing there: the look went past every surface.
+      if(way.x<.5) return;
+      ivec2 t = ivec2(gl_FragCoord.xy)+ivec2(way)-128;
+      sum += texelFetch(direct,t,0).rgb+texelFetch(bounced,t,0).rgb;
+    }
+    void main(){
+      ivec2 at = ivec2(gl_FragCoord.xy); vec4 w;
+      ${Array.from({ length: PAIRS }, (_, i) => `w = round(texelFetch(looks[${i}],at,0)*255.); add(w.xy); add(w.zw);`).join("\n      ")}
+      o = vec4(sum/count,0.);
+    }`,
+});
+// What was on screen, less the last glide frame. Adding it to the next one and
+// letting it fade hides the change from the finished photograph.
+const carryMaterial = new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  depthTest: false,
+  depthWrite: false,
+  uniforms: {
+    sum: { value: null },
+    shot: { value: null },
+    carry: { value: null },
+    scale: { value: 1 },
+    exposure: { value: 1 },
+    keep: { value: 0 },
+    finish: { value: 0 },
+    change: { value: 0 },
+  },
+  vertexShader: quadVert,
+  fragmentShader: `
+    out vec4 o; in vec2 uv0; uniform sampler2D sum, shot, carry; uniform float scale, exposure, keep, finish, change;
+    void main(){
+      vec3 e = texture(carry,uv0).rgb*keep;
+      if(finish>0.) e = mix(e, texture(sum,uv0).rgb*scale-texture(shot,uv0).rgb*exposure, finish);
+      // Two glide frames in a row, drawn with a different number of points.
+      if(change>0.) e += texture(sum,uv0).rgb*scale-texture(shot,uv0).rgb*exposure;
+      o = vec4(clamp(e,-60000.,60000.),0.);
+    }`,
+});
 
 const showMaterial = new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3,
@@ -494,13 +658,18 @@ const showMaterial = new THREE.ShaderMaterial({
   uniforms: {
     sum: { value: null },
     scale: { value: 1 },
+    shot: { value: null },
+    carry: { value: null },
+    exposure: { value: 1 },
+    keep: { value: 0 },
+    finish: { value: 1 },
     balance: { value: null },
     mono: { value: false },
     overlay: { value: 0 },
   },
   vertexShader: quadVert,
   fragmentShader: `
-    out vec4 o; in vec2 uv0; uniform sampler2D sum; uniform float scale; uniform vec3 balance; uniform bool mono; uniform int overlay;
+    out vec4 o; in vec2 uv0; uniform sampler2D sum, shot, carry; uniform float scale, exposure, keep, finish; uniform vec3 balance; uniform bool mono; uniform int overlay;
     // Bands match the legend in the camera view.
     vec3 falseColor(float v){
       if(v<.02) return vec3(.36,.16,.62);
@@ -516,7 +685,9 @@ const showMaterial = new THREE.ShaderMaterial({
     vec3 curve(vec3 x){ x = pow(max(x,vec3(0.)),vec3(1.25)); return min(1.25*x/(x+.69695),vec3(1.)); }
     vec3 srgb(vec3 c){ return mix(c*12.92, 1.055*pow(c,vec3(1./2.4))-.055, step(.0031308,c)); }
     void main(){
-      vec3 linear = min(texture(sum,uv0).rgb * scale * balance, vec3(64.));
+      vec3 linear = finish>0. ? texture(sum,uv0).rgb*scale : vec3(0.);
+      if(finish<1.) linear = mix(texture(shot,uv0).rgb*exposure+texture(carry,uv0).rgb*keep, linear, finish);
+      linear = clamp(linear*balance, vec3(0.), vec3(64.));
       if(mono) linear = vec3(dot(linear,vec3(.2126,.7152,.0722)));
       vec3 c=srgb(curve(linear));
       // Fixed, sub-code-value dither for smooth 8-bit backdrop gradients.
@@ -587,14 +758,14 @@ export class View {
     this.rect = { x: 0, y: 0, w: 1, h: 1 };
     this.count = 0;
     this.on = true;
+    this.clearPreview();
   }
   resize(w, h, floatBlend) {
     if (this.g && this.w === w && this.h === h) return;
     this.g?.dispose();
     this.sum?.dispose();
-    this.previous?.dispose();
-    this.composite?.dispose();
-    this.previous = this.composite = null;
+    for (const target of Object.values(this.glide || {}).flat()) target.dispose();
+    this.glide = null;
     this.clearPreview();
     this.w = w;
     this.h = h;
@@ -607,11 +778,17 @@ export class View {
     });
     this.count = 0;
   }
+  // Forget the frames shown so far, for a change that shares nothing with them.
   clearPreview() {
-    this.offset = 0;
-    this.history = false;
-    this.resolved = false;
-    this.persistence = 1;
+    this.seen = ""; // the shot that the looks through the lens belong to
+    this.looks = 0; // how many of them there are
+    this.offset = 0; // where the next glide frame continues in the sequence of bounces
+    this.gathered = 0; // how many passes of bounced light the glide frames hold
+    this.lit = false; // whether there is a glide frame to show
+    this.detail = ""; // how many points and looks went into that frame
+    this.primed = 0; // how far it has been matched to the finished photograph
+    this.keep = 0; // how much of the carry is left
+    this.reach = 128; // how many passes of bounced light to hold on to
     this.shift = 0;
   }
 }
@@ -698,7 +875,7 @@ export class Engine {
     c.updateMatrixWorld();
     return new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
   }
-  add(views) {
+  add(views, target) {
     this.quad.material = lightMaterial;
     const u = lightMaterial.uniforms,
       r = this.renderer;
@@ -708,17 +885,15 @@ export class Engine {
       u.gAlb.value = v.g.textures[2];
       u.eye.value.copy(v.eye);
       u.clip.value.copy(v.clip);
-      r.setRenderTarget(v.sum);
+      r.setRenderTarget(target || v.sum);
       r.render(this.quadScene, this.quadCam);
     }
   }
 
   // Move the pinhole across the lens opening and slant the frustum so the plane
   // of focus stays put. Everything nearer or farther spreads into a blur disc.
-  aperture(c, j, { radius, focus }) {
-    // Shuffle a uniform disc so the first few frames span the aperture.
-    const index = ((j - 1) * 37) % (PASSES / 2),
-      r = radius * Math.sqrt((index + 0.5) / (PASSES / 2)),
+  aperture(c, index, count, { radius, focus }) {
+    const r = radius * Math.sqrt((index + 0.5) / count),
       a = index * 2.39996323,
       x = r * Math.cos(a),
       y = r * Math.sin(a),
@@ -758,7 +933,8 @@ export class Engine {
       for (const l of v.layers) c.layers.enable(l);
       c.setViewOffset(v.w, v.h, radical(j, 2) - 0.5, radical(j, 3) - 0.5, v.w, v.h);
       const center = c.position.clone();
-      if (env.lens) this.aperture(c, j, env.lens);
+      // Shuffle a uniform disc so the first few frames span the aperture.
+      if (env.lens) this.aperture(c, ((j - 1) * 37) % (PASSES / 2), PASSES / 2, env.lens);
       v.eye = c.position.clone();
       r.setRenderTarget(v.g);
       r.setClearColor(0x000000, 0);
@@ -785,75 +961,11 @@ export class Engine {
         const q = sampleSource(s, i);
         if (!q) continue;
 
-        u.kind.value = s.kind;
-        u.lp.value.copy(q.position);
-        u.lf.value.copy(q.direction || s.forward);
-        u.lr.value.copy(s.right);
-        u.lu.value.copy(s.up);
-        u.gobo.value = s.gobo || 0;
-        u.goboScale.value = s.goboScale || 1;
-        u.grid.value = s.grid || 0;
-        if (s.gobo) {
-          // Rays sampled across the lens agree on the pattern at the focus plane.
-          const offset = q.position.clone().sub(s.position).divideScalar(s.focus);
-          u.projectionShift.value.set(offset.dot(s.right), offset.dot(s.up));
-        }
-        u.cone.value.set(...(s.cone || [0, 0]));
-        u.texelAngle.value = (2 * Math.tan(THREE.MathUtils.degToRad(s.spread / 2))) / WIDE_MAP;
-        u.intensity.value.copy(s.intensity).multiplyScalar(q.weight);
-        const toHead = headCenter ? headCenter.distanceTo(q.position) : 0;
-        u.useA.value = headCenter && toHead > headRadius * 1.2 ? 1 : 0;
-        if (u.useA.value) {
-          u.mA.value.copy(
-            this.frustum(
-              q.position,
-              headCenter,
-              s.up,
-              THREE.MathUtils.radToDeg(2 * Math.asin(headRadius / toHead)),
-              0.08,
-              toHead + 3,
-            ),
-          );
-          this.fill(this.head, [LAYER.caster, LAYER.fine], this.lamp, distanceMaterial, q.position);
-        }
-        u.mB.value.copy(
-          this.frustum(
-            q.position,
-            this.lamp.position.clone().copy(q.position).add(s.forward),
-            s.up,
-            s.spread,
-            0.08,
-            450,
-          ),
-        );
-        this.fill(this.wide, [LAYER.caster, LAYER.fine], this.lamp, distanceMaterial, q.position);
-        u.mapA.value = this.head.texture;
-        u.mapB.value = this.wide.texture;
+        this.aim(s, q);
+        this.shine(s, q, { headCenter, headRadius });
         this.add(active);
         for (const b of s.bounces[i]) {
-          u.kind.value = 3;
-          u.useA.value = 0;
-          u.origin.value.copy(q.position);
-          u.mapA.value = this.wide.texture;
-          u.mA.value.copy(u.mB.value);
-          u.gate.value.copy(b.gate);
-          u.radiusSq.value = b.radiusSq;
-          u.bounceNormal.value.copy(b.normal);
-          u.lp.value.copy(b.p);
-          u.lf.value.copy(b.n);
-          u.lr.value.copy(b.r);
-          u.lu.value.copy(b.u);
-          u.lobe.value = b.lobe || 1;
-          u.intensity.value.copy(b.power);
-          const d = domeMaterial.uniforms;
-          d.right.value.copy(b.r);
-          d.up.value.copy(b.u);
-          d.axis.value.copy(b.n);
-          // The dome shader projects an entire hemisphere. Cull against
-          // that hemisphere, independent of the last direct light's beam.
-          this.frustum(b.p, b.p.clone().add(b.n), b.u, 179.9, 0.001, 450);
-          this.fill(this.dome, [LAYER.caster, LAYER.coarse, LAYER.fixture], this.lamp, domeMaterial, b.p);
-          u.mapB.value = this.dome.texture;
+          this.reflect(q, b);
           this.add(active);
         }
       }
@@ -862,59 +974,288 @@ export class Engine {
     return n;
   }
 
-  // Save only frames that reached the screen. Never feed the preview back into
-  // the photographic sum. Every edit still resolves to its own 128 samples.
-  hold(view, env) {
-    if (!view.count) return;
-    if (!view.resolved) this.resolvePreview(view, env, 0);
-    [view.previous, view.composite] = [view.composite, view.previous];
-    view.lastClip.multiplyMatrices(view.camera.projectionMatrix, view.camera.matrixWorldInverse);
-    view.lastEye.copy(view.camera.position);
-    view.offset = (view.offset + view.count) % PASSES;
-    view.history = true;
-    view.resolved = false;
+  // Draw what lies in the way of one point on a light.
+  aim(s, q) {
+    const { mB, texelAngle } = lightMaterial.uniforms;
+    texelAngle.value = (2 * Math.tan(THREE.MathUtils.degToRad(s.spread / 2))) / WIDE_MAP;
+    mB.value.copy(this.frustum(q.position, q.position.clone().add(s.forward), s.up, s.spread, 0.08, 450));
+    this.fill(this.wide, [LAYER.caster, LAYER.fine], this.lamp, distanceMaterial, q.position);
   }
-  resolvePreview(view, env, weight) {
-    if (!view.previous) {
-      const options = { type: THREE.HalfFloatType, depthBuffer: false };
-      view.previous = new THREE.WebGLRenderTarget(view.w, view.h, options);
-      view.composite = new THREE.WebGLRenderTarget(view.w, view.h, options);
-      view.lastClip = new THREE.Matrix4();
-      view.lastEye = new THREE.Vector3();
+  // Light straight from that point. It stands for a disc of the light with the
+  // radius "cell", which softens its shadow. At zero the shadow is hard.
+  shine(s, q, { headCenter, headRadius }, share = 1, cell = 0) {
+    const u = lightMaterial.uniforms;
+    u.kind.value = s.kind;
+    u.lp.value.copy(q.position);
+    u.lf.value.copy(q.direction || s.forward);
+    u.lr.value.copy(s.right);
+    u.lu.value.copy(s.up);
+    u.gobo.value = s.gobo || 0;
+    u.goboScale.value = s.goboScale || 1;
+    u.grid.value = s.grid || 0;
+    if (s.gobo) {
+      // Rays sampled across the lens agree on the pattern at the focus plane.
+      const offset = q.position.clone().sub(s.position).divideScalar(s.focus);
+      u.projectionShift.value.set(offset.dot(s.right), offset.dot(s.up));
     }
-    const u = previewMaterial.uniforms,
-      c = view.camera;
-    u.sum.value = view.sum.texture;
+    u.cone.value.set(...(s.cone || [0, 0]));
+    u.cell.value = cell;
+    u.intensity.value.copy(s.intensity).multiplyScalar(q.weight * share);
+    const toHead = headCenter ? headCenter.distanceTo(q.position) : 0;
+    u.useA.value = headCenter && toHead > headRadius * 1.2 ? 1 : 0;
+    if (u.useA.value) {
+      const angle = THREE.MathUtils.radToDeg(2 * Math.asin(headRadius / toHead));
+      u.mA.value.copy(this.frustum(q.position, headCenter, s.up, angle, 0.08, toHead + 3));
+      this.fill(this.head, [LAYER.caster, LAYER.fine], this.lamp, distanceMaterial, q.position);
+    }
+    u.mapA.value = this.head.texture;
+    u.mapB.value = this.wide.texture;
+  }
+  // Light that left the point and reached the subject by way of a surface.
+  reflect(q, b, share = 1) {
+    const u = lightMaterial.uniforms,
+      d = domeMaterial.uniforms;
+    u.kind.value = 3;
+    u.useA.value = 0;
+    u.origin.value.copy(q.position);
+    u.mapA.value = this.wide.texture;
+    u.mA.value.copy(u.mB.value);
+    u.gate.value.copy(b.gate);
+    u.radiusSq.value = b.radiusSq;
+    u.bounceNormal.value.copy(b.normal);
+    u.lp.value.copy(b.p);
+    u.lf.value.copy(b.n);
+    u.lr.value.copy(b.r);
+    u.lu.value.copy(b.u);
+    u.lobe.value = b.lobe || 1;
+    u.intensity.value.copy(b.power).multiplyScalar(share);
+    d.right.value.copy(b.r);
+    d.up.value.copy(b.u);
+    d.axis.value.copy(b.n);
+    // The dome shader projects an entire hemisphere. Cull against
+    // that hemisphere, independent of the last direct light's beam.
+    this.frustum(b.p, b.p.clone().add(b.n), b.u, 179.9, 0.001, 450);
+    this.fill(this.dome, [LAYER.caster, LAYER.coarse, LAYER.fixture], this.lamp, domeMaterial, b.p);
+    u.mapB.value = this.dome.texture;
+  }
+
+  // Draw one frame of something in motion. The photograph adds up 128 random
+  // looks at the scene, and any few of them make the edges and shadows shake.
+  // Here every frame uses the same points on the light and in the lens, so the
+  // picture depends only on the setup. Only the bounced light carries over from
+  // the frames before. The photograph itself never uses any of this.
+  glideFrame(view, options, { points = 6, bounces = 2, relight = true, fine = false } = {}) {
+    const r = this.renderer,
+      { env } = options,
+      c = view.camera,
+      centre = c.position.clone();
+    const target = (type = THREE.HalfFloatType, depthBuffer = false) =>
+      new THREE.WebGLRenderTarget(view.w, view.h, {
+        type,
+        depthBuffer,
+        minFilter: THREE.NearestFilter,
+        magFilter: THREE.NearestFilter,
+      });
+    const g = (view.glide ||= {
+      direct: target(),
+      fresh: target(),
+      bounced: target(),
+      previous: target(),
+      looks: Array.from({ length: PAIRS }, () => target(THREE.UnsignedByteType)),
+      shot: target(),
+      carry: target(),
+      spare: target(),
+    });
+    const blank = (t) => {
+      r.setRenderTarget(t);
+      r.setClearColor(0x000000, 0);
+      r.clear();
+    };
+    const pass = (material, t) => {
+      this.quad.material = material;
+      r.setRenderTarget(t);
+      r.render(this.quadScene, this.quadCam);
+    };
+    lightMaterial.uniforms.soft.value = 2;
+    this.scene.updateMatrixWorld();
+    if (relight && this.sources.length) this.captureEyes(1);
+    c.layers.mask = 0;
+    for (const l of view.layers) c.layers.enable(l);
+    c.updateMatrixWorld();
+    view.eye = centre;
+    view.clip = new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+    blank(view.g);
+    r.render(this.scene, c);
+
+    // Bounced light: a few more paths in each frame.
+    view.still = !!g.clip?.equals(view.clip);
+    blank(g.fresh);
+    for (let k = 0; k < bounces; k++) {
+      const i = (view.offset + k) % PASSES;
+      for (const s of this.sources) {
+        const q = s.bounces[i].length && sampleSource(s, i);
+        if (!q) continue;
+        this.aim(s, q);
+        for (const b of s.bounces[i]) {
+          this.reflect(q, b, 1 / bounces);
+          this.add([view], g.fresh);
+        }
+      }
+    }
+    view.offset = (view.offset + bounces) % PASSES;
+    const held = Math.min(view.gathered, view.reach),
+      u = gatherMaterial.uniforms;
+    u.fresh.value = g.fresh.texture;
     u.surface.value = view.g.textures[0];
     u.normals.value = view.g.textures[1];
     u.albedo.value = view.g.textures[2];
-    u.radius.value = !this.sources.some((l) => l.gobo)
-      ? Math.min(14, view.h * 0.012) * (1 - THREE.MathUtils.smoothstep(view.count, 2, 24))
-      : 0;
-    u.previous.value = weight ? view.previous.texture : null;
-    u.eye.value.copy(c.position);
-    u.lastEye.value.copy(view.lastEye);
-    u.lastClip.value.copy(view.lastClip);
-    u.reproject.value = !new THREE.Matrix4()
-      .multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)
-      .equals(view.lastClip);
-    u.scale.value = env.exposure / view.count;
-    u.weight.value = weight;
-    u.shift.value = Math.exp(-0.2 * view.shift * view.count);
-    this.quad.material = previewMaterial;
-    this.renderer.setRenderTarget(view.composite);
-    this.renderer.render(this.quadScene, this.quadCam);
-  }
-  show(view, env, preview = false) {
-    // Warm up the filter during the first render, before the first drag.
-    const mixed = preview && view.count < 48;
-    view.resolved = mixed || (preview && view.count === PASSES);
-    if (view.resolved) {
-      const weight = view.history
-        ? (1 - THREE.MathUtils.smoothstep(view.count, 8, 48)) * Math.exp(-view.count / view.persistence)
-        : 0;
-      this.resolvePreview(view, env, weight);
+    u.previous.value = held ? g.bounced.texture : null;
+    u.radius.value = Math.min(14, view.h * 0.012);
+    u.weight.value = held / (held + bounces);
+    u.shift.value = Math.exp(-0.2 * view.shift * bounces);
+    u.eye.value.copy(centre);
+    if (held) {
+      u.lastEye.value.copy(g.eye);
+      u.lastClip.value.copy(g.clip);
+      u.reproject.value = !view.clip.equals(g.clip);
     }
+    pass(gatherMaterial, g.previous);
+    [g.bounced, g.previous] = [g.previous, g.bounced];
+    view.gathered = held + bounces;
+    // Keep these out of the list of targets to dispose of.
+    Object.defineProperties(g, {
+      eye: { value: centre, configurable: true },
+      clip: { value: view.clip, configurable: true },
+    });
+    if (relight) blank(g.direct);
+    for (const s of relight ? this.sources : []) {
+      // A gobo throws a sharp pattern, which needs more points to blur.
+      const n = s.gobo ? 2 * points : points,
+        // A full share would blur past the rim. Neighbours still overlap.
+        cell = 0.6 * Math.sqrt(s.area / (Math.PI * n));
+      for (const [k, q] of spots(s, n).entries()) {
+        // Spread the scattering evenly too. Seven has no factor in common with n.
+        lightMaterial.uniforms.turn.value.set((((k * 7) % n) + 0.5) / n, (k * 0.6180339887) % 1);
+        this.aim(s, q);
+        this.shine(s, q, options, 1, cell);
+        this.add([view], g.direct);
+      }
+    }
+    if (relight && this.sources.length) this.base(view, 1, g.direct, 1);
+
+    // Half the looks will do while the camera or the model moves. A light moves
+    // nothing in the shot, so it keeps the ones that are there.
+    this.look(view, env.lens, blank, target, fine ? LOOKS : LOOKS / 2);
+    const l = lensMaterial.uniforms;
+    l.direct.value = g.direct.texture;
+    l.bounced.value = g.bounced.texture;
+    l.looks.value = g.looks.map((t) => t.texture);
+    l.count.value = view.looks;
+    const detail = points + "/" + view.looks;
+    if (view.lit && detail !== view.detail && view.still) {
+      // Fewer points shift the shading and the outlines a little. Fade that in.
+      const last = target();
+      [g.shot, g.spare] = [g.spare, g.shot];
+      pass(lensMaterial, g.shot);
+      const u = carryMaterial.uniforms;
+      u.sum.value = g.spare.texture;
+      u.shot.value = g.shot.texture;
+      u.carry.value = g.carry.texture;
+      u.scale.value = u.exposure.value = env.exposure;
+      u.keep.value = view.keep;
+      u.finish.value = 0;
+      u.change.value = 1;
+      pass(carryMaterial, last);
+      u.change.value = 0;
+      g.carry.dispose();
+      g.carry = last;
+      view.keep = 1;
+    } else pass(lensMaterial, g.shot);
+    view.detail = detail;
+    view.lit = true;
+  }
+  // Find what each point in the lens sees, unless it is known.
+  look(view, lens, blank, target, count) {
+    const c = view.camera,
+      key = this.shot(view, lens);
+    if (key === view.seen && count <= view.looks) return;
+    view.seen = key;
+    view.looks = count;
+    const r = this.renderer,
+      { looks } = view.glide,
+      centre = c.position.clone(),
+      hit = target(THREE.FloatType, true),
+      u = lookMaterial.uniforms;
+    u.hit.value = hit.texture;
+    u.surface.value = view.g.textures[0];
+    u.clip.value.copy(view.clip);
+    u.eye.value.copy(centre);
+    u.pixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(c.fov / 2))) / view.h;
+    u.blur.value = lens?.spread || 0;
+    for (const t of looks) blank(t);
+    for (let k = 0; k < count; k++) {
+      c.setViewOffset(
+        view.w,
+        view.h,
+        (k + 0.5) / count - 0.5,
+        radical(k, 2) + 0.5 / count - 0.5,
+        view.w,
+        view.h,
+      );
+      if (lens) this.aperture(c, (k * 7) % count, count, lens);
+      c.updateMatrixWorld();
+      shared.trace.value = true;
+      blank(hit);
+      r.render(this.scene, c);
+      shared.trace.value = false;
+      u.second.value = k % 2 === 1;
+      this.quad.material = lookMaterial;
+      r.setRenderTarget(looks[k >> 1]);
+      r.render(this.quadScene, this.quadCam);
+      c.position.copy(centre);
+      c.clearViewOffset();
+    }
+    c.updateMatrixWorld();
+    hit.dispose();
+  }
+  // Everything that decides where the surfaces in the shot lie. A light outside
+  // the frame does not count.
+  shot(view, lens) {
+    const parts = [view.w, view.h, lens?.radius, lens?.focus, ...view.clip.elements];
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(view.clip),
+      box = new THREE.Box3();
+    this.scene.traverseVisible((m) => {
+      if (!m.isMesh || !m.layers.test(view.camera.layers) || !frustum.intersectsObject(m)) return;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      if (frustum.intersectsBox(box.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld)))
+        parts.push(m.geometry.id, m.geometry.attributes.position.version, ...m.matrixWorld.elements);
+    });
+    return parts.join();
+  }
+  // Something changed. Measure how far the picture on screen is from the glide
+  // frame it is about to go back to, so the difference can fade out unseen.
+  hold(view, env) {
+    if (!view.lit || !view.count) return;
+    const g = view.glide,
+      u = carryMaterial.uniforms;
+    u.sum.value = view.sum.texture;
+    u.shot.value = g.shot.texture;
+    u.carry.value = g.carry.texture;
+    u.scale.value = env.exposure / view.count;
+    u.exposure.value = env.exposure;
+    u.finish.value = this.finish(view);
+    u.keep.value = view.keep * (1 - u.finish.value);
+    this.quad.material = carryMaterial;
+    this.renderer.setRenderTarget(g.spare);
+    this.renderer.render(this.quadScene, this.quadCam);
+    [g.carry, g.spare] = [g.spare, g.carry];
+    view.keep = 1;
+  }
+  // How much of the picture on screen is the photograph.
+  finish(view) {
+    return view.lit ? THREE.MathUtils.smoothstep(view.count, 24, 112) : 1;
+  }
+  show(view, env) {
     const r = this.renderer,
       { x, y, w, h } = view.rect,
       u = showMaterial.uniforms;
@@ -922,8 +1263,13 @@ export class Engine {
     r.setViewport(x, y, w, h);
     r.setScissor(x, y, w, h);
     r.setScissorTest(true);
-    u.sum.value = mixed ? view.composite.texture : view.sum.texture;
-    u.scale.value = mixed ? 1 : env.exposure / Math.max(view.count, 1);
+    u.sum.value = view.sum.texture;
+    u.scale.value = env.exposure / Math.max(view.count, 1);
+    u.finish.value = this.finish(view);
+    u.shot.value = view.glide?.shot.texture || null;
+    u.carry.value = view.glide?.carry.texture || null;
+    u.exposure.value = env.exposure;
+    u.keep.value = view.keep;
     u.balance.value = env.balance;
     u.mono.value = !!env.mono;
     u.overlay.value = view.overlay || 0;
@@ -931,7 +1277,7 @@ export class Engine {
     r.render(this.quadScene, this.quadCam);
     r.setScissorTest(false);
   }
-  captureEyes() {
+  captureEyes(count = 2) {
     const r = this.renderer;
     const eyes = shared.eyes.value;
     const radius = 0.265 * eyes[0].distanceTo(eyes[1]);
@@ -939,7 +1285,7 @@ export class Engine {
     r.autoClear = true;
     shared.reflection.value = true;
     try {
-      this.reflections.forEach((camera, i) => {
+      this.reflections.slice(0, count).forEach((camera, i) => {
         camera.position.copy(eyes[i]).addScaledVector(shared.eyeForward.value, radius);
         camera.update(r, this.scene);
       });
@@ -948,18 +1294,18 @@ export class Engine {
       shared.reflection.value = false;
     }
   }
-  base(view, passes) {
+  base(view, passes, target = view.sum, eyes = 2) {
     const r = this.renderer,
       u = baseMaterial.uniforms;
     u.gPos.value = view.g.textures[0];
     u.gNor.value = view.g.textures[1];
     u.gAlb.value = view.g.textures[2];
     u.left.value = this.reflections[0].renderTarget.texture;
-    u.right.value = this.reflections[1].renderTarget.texture;
+    u.right.value = this.reflections[eyes - 1].renderTarget.texture;
     u.eye.value = view.eye;
     u.passes.value = passes;
     this.quad.material = baseMaterial;
-    r.setRenderTarget(view.sum);
+    r.setRenderTarget(target);
     r.render(this.quadScene, this.quadCam);
   }
   setFigure([a, b], f) {

@@ -133,12 +133,14 @@ function garment(m, o) {
         shader.vertexShader.replace(/void main\(\)\s*\{/, "void main(){restPoint=rest;");
       shader.fragmentShader = fn + shader.fragmentShader;
       if (material.isShaderMaterial)
-        shader.fragmentShader = shader.fragmentShader.replace(
-          "oPos = vec4(wp",
-          `
+        shader.fragmentShader = shader.fragmentShader
+          .replace("vec4(wp,id)", `vec4(wp,cloth()>.5 ? ${MAT.suit}. : id)`)
+          .replace(
+            "oPos = vec4(wp, materialId)",
+            `
         if(cloth()>.5){ c=fabric; r=.79; s=.02; materialId=${MAT.suit}.; }
-        oPos = vec4(wp`,
-        );
+        oPos = vec4(wp, materialId)`,
+          );
       else
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <color_fragment>",

@@ -185,12 +185,79 @@ async function steady(name, knob, dx, dy) {
   assert.ok(peak < 12, name + " flashed by " + peak + " levels under the chin");
   return peak;
 }
+// Drag a light slowly and follow the outlines of the model. A light moves
+// nothing in the picture, so each outline pixel must change evenly from frame to
+// frame. Compare each frame with the middle of the ones before and after it.
+async function outline(name, knob, dx, dy) {
+  await redraw();
+  const probe = await page.evaluateHandle(() => {
+    const photo = document.querySelector("#photo"),
+      w = photo.width,
+      h = photo.height,
+      canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true }),
+      frames = [];
+    let request;
+    const sample = () => {
+      ctx.drawImage(photo, 0, 0);
+      const data = ctx.getImageData(0, 0, w, h).data,
+        grey = new Uint8Array(w * h);
+      for (let i = 0; i < grey.length; i++)
+        grey[i] = 0.2126 * data[4 * i] + 0.7152 * data[4 * i + 1] + 0.0722 * data[4 * i + 2];
+      if (!frames.length || grey.some((v, i) => v !== frames.at(-1)[i])) frames.push(grey);
+      request = requestAnimationFrame(sample);
+    };
+    sample();
+    return () => {
+      cancelAnimationFrame(request);
+      const first = frames[0],
+        edge = [];
+      for (let y = 1; y < h - 1; y++)
+        for (let x = 1; x < w - 1; x++) {
+          const i = y * w + x;
+          if (Math.hypot(first[i + 1] - first[i - 1], first[i + w] - first[i - w]) > 40) edge.push(i);
+        }
+      let worst = 0;
+      for (let t = 1; t < frames.length - 1; t++) {
+        const [a, b, c] = frames.slice(t - 1, t + 2);
+        const sum = edge.reduce((n, i) => n + Math.abs(b[i] - (a[i] + c[i]) / 2), 0);
+        worst = Math.max(worst, sum / edge.length);
+      }
+      return { worst, frames: frames.length, edge: edge.length };
+    };
+  });
+  const box = await el(knob).boundingBox(),
+    x = box.x + box.width / 2,
+    y = box.y + box.height / 2,
+    steps = 16;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let k = 1; k <= steps; k++) {
+    await page.mouse.move(x + (dx * k) / steps, y + (dy * k) / steps);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+  await page.mouse.up();
+  const { worst, frames, edge } = await probe.evaluate((f) => f());
+  await probe.dispose();
+  assert.ok(frames >= 6, name + " showed only " + frames + " frames");
+  assert.ok(edge > 500, "The outlines must be in the picture");
+  assert.ok(worst < 4, name + " made the outlines jump by " + worst.toFixed(1) + " levels");
+  return worst;
+}
 async function lightingMotion() {
   await click("[data-key=clamshell]");
   await select("disc");
   await stable();
   await steady("Reflector motion", "#room .knob.x", 14, 0);
   assert.ok((await read()).gear[1].x > 0);
+  await select("key");
+  const before = (await read()).gear[0];
+  const worst = await outline("Light motion", "#room .knob.x", 24, 0);
+  assert.notEqual((await read()).gear[0].x, before.x);
+  console.log("Largest outline step while a light moves: " + worst.toFixed(2) + " levels");
+  await stable();
   // Moving the backdrop must not flash the face back to its first few samples.
   await select("paper");
   const { z } = (await read()).paper;

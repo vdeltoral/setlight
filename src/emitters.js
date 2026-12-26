@@ -43,6 +43,35 @@ const skyward = (rise) => {
 export const sampleSource = (s, i) =>
   s.sample(i, (i * 0.7548776662466927 + 0.31) % 1, (i * 0.5698402909980532 + 0.17) % 1);
 
+// A few points that stand for the whole light, each in the middle of an equal
+// share of it: rings for a round front, rows and columns for a square one.
+export function spots(s, n) {
+  const list = [];
+  if (s.round) {
+    const inner = n < 5 ? 0 : n < 10 ? 1 : Math.round(n / 3.5);
+    // Match the spread of the full disc: half of it lies beyond 0.71 of the radius.
+    const near = inner > 1 ? 0.13 : 0,
+      far = ((n - 1) / 2 - inner * near) / (n - inner);
+    for (let k = 0; k < n; k++)
+      list.push(k < inner ? [near, k / inner] : [far, (k - inner + 0.5) / (n - inner)]);
+  } else {
+    const shape = s.extent ? s.extent[0] / s.extent[1] : 2;
+    let columns = 1;
+    for (let c = 1; c <= n; c++)
+      if (
+        n % c === 0 &&
+        Math.abs(Math.log((c * c) / n / shape)) < Math.abs(Math.log((columns * columns) / n / shape))
+      )
+        columns = c;
+    const rows = n / columns;
+    for (let k = 0; k < n; k++)
+      list.push([((k % columns) + 0.5) / columns, (Math.floor(k / columns) + 0.5) / rows]);
+  }
+  const points = list.map(([u, v], k) => s.sample(k, u, v)).filter(Boolean);
+  const total = points.reduce((sum, p) => sum + p.weight, 0);
+  return points.map((p) => ({ ...p, weight: p.weight / total }));
+}
+
 // A fabric grid is a sheet of square black cells. The walls hide more of the
 // diffuser as the angle grows, separately in each direction. Its rating is
 // the full angle between the points where half of the light gets through.
@@ -179,6 +208,7 @@ export function source(l, s) {
     bright,
     level,
     extent: [width / 2, height / 2],
+    round: sides !== 4,
     intensity,
     flux,
     sample(i, u, v) {
