@@ -49,14 +49,16 @@ export class Photo {
     const e = this.engine;
     // Reuse illumination for a continuous edit, but never across a change of
     // setup, subject, modifier, power switch or output destination.
+    const { visible, color, ...paper } = s.paper;
     const key =
       preview &&
       JSON.stringify([
         s.preset,
         s.model,
-        s.paper,
+        visible,
+        color,
         s.room,
-        s.gear.map((o) => [o.id, o.type, o.mod, o.enabled, o.finish]),
+        s.gear.map((o) => [o.id, o.type, o.mod, o.grid, o.enabled, o.finish]),
       ]);
     if (preview && key === this.previewKey && this.view.w && this.lighting) {
       e.hold(this.view, this.lighting);
@@ -81,7 +83,12 @@ export class Photo {
       spread = (2 * radius * this.view.h) / (2 * Math.tan(((fov / 2) * Math.PI) / 180) * focus);
     this.lighting.lens = spread > 0.8 ? { radius, focus } : null;
     this.headRadius = 0.62 * modelScale(s.model);
+    // The backdrop may move under the model without a fresh start. Its shadows
+    // need to catch up sooner than the light on the face.
+    const shift = ["x", "y", "z"].reduce((sum, k) => sum + Math.abs(paper[k] - (this.paper ?? paper)[k]), 0);
+    this.paper = paper;
     this.view.persistence = persistence(e.sources, this.lighting.sources, this.studio.head);
+    this.view.shift = shift;
     e.sources = this.lighting.sources;
     e.reset();
   }

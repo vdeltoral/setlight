@@ -203,7 +203,7 @@ function choose(points, offset, count = 1, key = "score") {
 function reflected(lights, planes, body, target) {
   if (!lights.length) return [];
   const bins = Array.from({ length: PASSES }, () => []),
-    skin = Array.from({ length: PASSES }, () => []);
+    skin = [];
   const paths = [];
   const origins = lights.map((s) => {
     s.bounces = Array.from({ length: PASSES }, () => []);
@@ -284,12 +284,15 @@ function reflected(lights, planes, body, target) {
       const reach = Math.min(p.distanceToSquared(target), p.distanceToSquared(neck));
       const score = power.length() / (0.3 + reach);
       const path = { p, n, normal: n, power, lobe: 1, radiusSq: 0.12, body: true, score, index };
-      skin[i].push(path);
+      skin.push(path);
       paths.push(path);
     }
   }
   // Stratify by pass so moving a reflector never batches the brightest
   // paths in a single preview frame. An entirely dark pass contributes zero.
+  // The body has few points in each pass, at very different distances from
+  // the face. Share all of them out evenly instead, or the face would flicker.
+  const spread = choose(skin, 0.5, PASSES);
   for (let i = 0; i < PASSES; i++) {
     const offset = (i * 0.41421356237 + 0.39) % 1;
     const later = [];
@@ -309,7 +312,7 @@ function reflected(lights, planes, body, target) {
     paths.push(...later);
     for (const b of [
       ...choose(bins[i], offset, 2),
-      ...choose(skin[i], (offset + 0.31) % 1),
+      ...(spread.length ? [spread[(i * 53 + 17) % PASSES]] : []),
       ...choose(later, (offset + 0.73) % 1),
     ])
       // Reuse the exact source shadow map for the first leg of this path.

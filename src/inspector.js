@@ -42,7 +42,10 @@ import {
   outfits,
   paperGap,
   axes,
+  clampYaw,
   mods,
+  grids,
+  takesGrid,
   dimensions,
   beamAngle,
   isSnoot,
@@ -468,6 +471,12 @@ export class Inspector {
         ),
       );
     };
+    const following = () =>
+      toggle(
+        "Stay on target when moved",
+        () => o.follow,
+        (v) => (o.follow = v),
+      );
     const beam = () =>
       beamAngle(o)
         ? slider(
@@ -546,6 +555,7 @@ export class Inspector {
           row("Target", status),
           node("div", "coordinates", ...keys.map((t) => coord(t, true))),
           tracking(),
+          o.type === "light" ? following() : null,
         );
       }
       const angles = ["model", "paper"].includes(o.type) ? ["yaw"] : ["yaw", "tilt", "roll"];
@@ -607,9 +617,11 @@ export class Inspector {
               o.output = 0;
               if (!mods[mod].gobo) o.focus = 0;
               o.mod = mod;
+              if (!takesGrid(o)) o.grid = 0;
             }
           },
         ),
+        takesGrid(o) ? choose("Grid", "grid", grids) : null,
         focusControl(),
         beam(),
         slider(
@@ -668,10 +680,16 @@ export class Inspector {
         colors(api, o, "gel", "Gel"),
       );
       const distance = () => face(s).distanceTo(at(o));
+      const release = () => {
+        if (o.aim && !o.follow) o.aim = null;
+      };
       const polar = (d, az) => {
         const f = face(s),
           above = o.y - f.y,
           flat = Math.sqrt(Math.max(0.001, d * d - above * above));
+        // Swing the light around the face as if on a boom, at the same angle to it.
+        release();
+        if (!o.track && !o.aim) o.yaw = clampYaw(o.yaw + az - angle());
         o.x = f.x + flat * Math.sin(rad(az));
         o.z = f.z + flat * Math.cos(rad(az));
       };
@@ -682,6 +700,7 @@ export class Inspector {
       const k = api.unit() === "m" ? 0.3048 : 1;
       section(
         tracking(),
+        following(),
         slider(
           "Height",
           0,
@@ -689,7 +708,10 @@ export class Inspector {
           0.01,
           api.unit(),
           () => o.y * k,
-          (v) => (o.y = v / k),
+          (v) => {
+            manual(o, "y");
+            o.y = v / k;
+          },
         ),
         slider(
           "Distance to face",
@@ -699,6 +721,7 @@ export class Inspector {
           api.unit(),
           () => distance() * k,
           (v) => {
+            release();
             const f = face(s),
               d = at(o)
                 .sub(f)

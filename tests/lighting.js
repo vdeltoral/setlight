@@ -49,6 +49,12 @@ window.checkLight = async () => {
   };
   setFullReading(lamp, 20000);
   const continuous = centre();
+  // The pixels and the meter must agree on what a grid holds back.
+  lamp.grid = 40;
+  setFullReading(lamp, 20000);
+  const gridded = centre();
+  lamp.grid = 0;
+  setFullReading(lamp, 20000);
   s.camera.shutter = 250;
   const half = centre();
   s.camera.shutter = 2000;
@@ -86,5 +92,5 @@ window.checkLight = async () => {
       peak = Math.max(peak, blocked[i], blocked[i + 1], blocked[i + 2]);
       glint = Math.max(glint, lit[i + 1] - matte[i + 1]);
     }
-  return { continuous, half, deep, flash, slow, peak, glint, delta: delta / a.length };
+  return { continuous, gridded, half, deep, flash, slow, peak, glint, delta: delta / a.length };
 };

@@ -1,7 +1,9 @@
 import * as T from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { LAYER as L, MAT, surface } from "./engine.js";
 import { at, axes, rotate, Y, V, dimensions, rad, temperature, energy, face, modelScale } from "./setup.js";
 import { walls, panes, back } from "./spaces.js";
+import { gridLimit } from "./emitters.js";
 import { POSES, figure, garments, hairVolume } from "./figure.js";
 const FX = [L.view, L.fixture],
   PROP = [L.view, L.caster],
@@ -242,7 +244,7 @@ function buildPaper(g, o) {
   const sweep = mesh(
     g,
     geo,
-    look(o.color, { rough: 0.96, spec: 0.012, side: T.DoubleSide, noShadow: true }),
+    look(o.color, { id: MAT.paper, rough: 0.96, spec: 0.012, side: T.DoubleSide, noShadow: true }),
     PROP,
   );
   sweep.userData.room.roughness = 1;
@@ -265,6 +267,37 @@ function buildPaper(g, o) {
     pole.userData.height(o.y + 0.07, 1.05);
     box(pole, 0.16, 0.19, 0.17, 0, o.y + 0.02, 0, black, FX);
   }
+}
+// The cells show in the studio. In the photograph the diffuser itself dims
+// with the angle, so solid walls would block the same light twice.
+function buildGrid(head, rim) {
+  const slats = [],
+    depth = 0.05;
+  for (const [across, along] of [
+    ["x", "y"],
+    ["y", "x"],
+  ]) {
+    const half = Math.max(...rim.map((p) => p[across])),
+      count = Math.max(3, Math.round((2 * half) / 0.21));
+    for (let i = 1; i < count; i++) {
+      const at = half * ((2 * i) / count - 1),
+        ends = [];
+      rim.forEach((a, k) => {
+        const b = rim[(k + 1) % rim.length];
+        if (a[across] < at !== b[across] < at)
+          ends.push(a[along] + ((at - a[across]) / (b[across] - a[across])) * (b[along] - a[along]));
+      });
+      const length = Math.abs(ends[1] - ends[0]),
+        middle = (ends[0] + ends[1]) / 2;
+      slats.push(
+        across === "x"
+          ? new T.BoxGeometry(0.014, length, depth).translate(at, middle, depth / 2)
+          : new T.BoxGeometry(length, 0.014, depth).translate(middle, at, depth / 2),
+      );
+    }
+  }
+  mesh(head, mergeGeometries(slats), look(black, { noShadow: true }), SET);
+  for (const slat of slats) slat.dispose();
 }
 function buildLight(g, l) {
   const m = dimensions(l),
@@ -306,6 +339,7 @@ function buildLight(g, l) {
   for (let i = 0; i < n; i++) rod(head, rim[i], rim[(i + 1) % n], 0.018, 0x25262a, FX);
   const panel = mesh(head, geo(cap), look(0x909090, { side: T.DoubleSide }), FX);
   panel.layers.enable(L.caster);
+  if (l.grid) buildGrid(head, rim);
   for (const [z, r, d, color] of [
     [0.07, 0.243, 0.14, metal],
     [0.4, 0.215, 0.65, black],
@@ -358,7 +392,7 @@ function dispose(g) {
   g.removeFromParent();
 }
 const signature = (o) => {
-  if (o.type === "light") return [o.mod, o.size, o.boom].join();
+  if (o.type === "light") return [o.mod, o.size, o.boom, !!o.grid].join();
   if (o.type === "camera") return "body";
   if (o.type === "model")
     return [o.pose, o.skin, o.suit, o.hair, o.face, o.build, o.hairstyle, o.outfit].join();
@@ -475,6 +509,7 @@ export class Studio {
             const lamp = this.lamps[i++];
             lamp.color.copy(color);
             lamp.intensity = power * 0.52;
+            lamp.angle = o.grid ? Math.atan(gridLimit(o)) : 1.23;
             lamp.position.copy(head.position).addScaledVector(dir, 0.15);
             lamp.target.position.copy(head.position).add(dir);
           }
@@ -520,6 +555,7 @@ export class Studio {
       u.focus.value = light.focus || 1;
       u.bright.value.set(...(light.bright || [0, 0, 1, 0]));
       u.level.value = light.level || 1;
+      u.grid.value = light.grid || 0;
       u.extent.value.set(...(light.extent || [1, 1]));
     }
     for (const [id, part] of this.parts) {

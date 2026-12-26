@@ -13,6 +13,8 @@ import {
   frames,
   finishes,
   mods,
+  grids,
+  takesGrid,
   constrain,
   objects,
   isos,
@@ -70,6 +72,7 @@ const enums = {
   mode: ["flash", "led"],
   mod: Object.keys(mods),
   finish: Object.keys(finishes),
+  grid: Object.keys(grids).map(Number),
   iso: isos,
   shutter: shutters,
   f: apertures,
@@ -82,9 +85,20 @@ function parseObject(o, template) {
   for (const key of Object.keys(template)) {
     const v =
       o[key] === undefined &&
-      (["height", "aim", "beam", "focus", "mono", "face", "build", "hairstyle", "outfit", "output"].includes(
-        key,
-      ) ||
+      ([
+        "height",
+        "aim",
+        "follow",
+        "beam",
+        "grid",
+        "focus",
+        "mono",
+        "face",
+        "build",
+        "hairstyle",
+        "outfit",
+        "output",
+      ].includes(key) ||
         (template.type === "paper" && ["x", "y", "z", "yaw", "visible"].includes(key)))
         ? template[key]
         : o[key];
@@ -133,7 +147,9 @@ export function loadSetup(text) {
     check(!/^g\d+$/.test(o.id) || +o.id.slice(1) < s.next);
     if (o.type === "flat") check(["white", "black"].includes(o.finish));
     if (o.type === "light" && o.output) check(!mods[o.mod]?.gobo);
-    return parseObject(o, o.type === "light" ? light() : passive(o.type));
+    const item = parseObject(o, o.type === "light" ? light() : passive(o.type));
+    if (item.grid) check(takesGrid(item));
+    return item;
   });
   check(new Set(objects(s).map((o) => o.id)).size === objects(s).length);
   if (data.model.height === undefined && s.camera.frame) frame(s, s.camera.frame);
@@ -330,6 +346,7 @@ export function sheet(s, photo) {
       ? [
           mod.label +
             (beamAngle(o) ? " · " + beamAngle(o) + "°" : "") +
+            (o.grid ? " · " + grids[o.grid] + " grid" : "") +
             (isSnoot(o) ? (o.focus ? " · Focus " : " · AF ") + foot(focusDistance(s, o)) : ""),
           Math.round(mod.width * 12) + " × " + Math.round(mod.height * 12) + " in",
           o.mode === "led"

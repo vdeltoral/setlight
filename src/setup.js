@@ -35,10 +35,29 @@ export const finishes = { white: "White", silver: "Silver", gold: "Gold", black:
 // "bright" shapes the front of the modifier: the falloff from centre to rim,
 // the extra output and radius of a hot centre, and the radius of a deflector.
 export const mods = {
-  octa: { label: "Octabox", w: 47, h: 47, depth: 1.5, sides: 8, eff: 0.45, bright: [0.55, 0.3, 0.35, 0] },
-  softbox: { label: "Softbox", w: 24, h: 36, depth: 1.08, sides: 4, eff: 0.45, bright: [0.55, 0.3, 0.35, 0] },
+  octa: {
+    label: "Octabox",
+    w: 47,
+    h: 47,
+    depth: 1.5,
+    sides: 8,
+    eff: 0.45,
+    bright: [0.55, 0.3, 0.35, 0],
+    fabric: true,
+  },
+  softbox: {
+    label: "Softbox",
+    w: 24,
+    h: 36,
+    depth: 1.08,
+    sides: 4,
+    eff: 0.45,
+    bright: [0.55, 0.3, 0.35, 0],
+    fabric: true,
+  },
   square: {
     label: "Square softbox",
+    fabric: true,
     w: 22,
     h: 22,
     depth: 0.86,
@@ -46,7 +65,16 @@ export const mods = {
     eff: 0.45,
     bright: [0.5, 0.3, 0.35, 0],
   },
-  strip: { label: "Stripbox", w: 12, h: 48, depth: 0.8, sides: 4, eff: 0.41, bright: [0.6, 0.3, 0.35, 0] },
+  strip: {
+    label: "Stripbox",
+    w: 12,
+    h: 48,
+    depth: 0.8,
+    sides: 4,
+    eff: 0.41,
+    bright: [0.6, 0.3, 0.35, 0],
+    fabric: true,
+  },
   umbrella: { label: "Umbrella", w: 60, h: 60, depth: 1.1, sides: 16, eff: 0.6, bright: [0.7, 0.6, 0.35, 0] },
   dish: {
     label: "Beauty dish",
@@ -76,6 +104,8 @@ export const beamAngle = (l) => {
   const m = mods[l.mod];
   return l.mod === "hard" || m.gobo ? l.beam || 2 * m.cone[0] : 0;
 };
+export const grids = { 0: "None", 20: "20°", 30: "30°", 40: "40°", 50: "50°" };
+export const takesGrid = (l) => !!mods[l.mod].fabric;
 export const isSnoot = (o) => o?.type === "light" && !!mods[o.mod].gobo;
 export const minFocus = 0.5,
   maxFocus = 320;
@@ -220,7 +250,10 @@ export function aimAt(o, target) {
 }
 export function manual(o, key) {
   if (o.type === "camera") o.frame = "";
-  if (["tilt", "yaw"].includes(key) && "track" in o) {
+  // A moved light keeps its direction, unless it is set to stay on its target.
+  const turns =
+    ["tilt", "yaw"].includes(key) || (o.type === "light" && !o.follow && ["x", "y", "z"].includes(key));
+  if (turns && "track" in o) {
     o.track = false;
     if (aimable(o)) o.aim = null;
   }
@@ -286,6 +319,10 @@ export function constrain(s) {
     o.x = clamp(o.x, -half, half);
     o.z = clamp(o.z, near, far);
     o.y = clamp(o.y, 0, top);
+    if (o.follow && !o.track && !o.aim) {
+      const p = aimPoint(s, o);
+      if (p.y <= 30 && Math.abs(p.x) <= 140 && Math.abs(p.z) <= 140) aimAt(o, p);
+    }
     for (let i = 0; i < 12; i++) {
       if (o.track) track(s, o);
       else if (o.aim) point(o, at(o.aim).sub(at(o)));
@@ -360,6 +397,7 @@ export function light(id, name, mod, x, y, z, power, kelvin = 5600) {
     kelvin,
     boom: 0,
     beam: 0,
+    grid: 0,
     focus: 0,
     size: 100,
     watts: 300,
@@ -369,6 +407,7 @@ export function light(id, name, mod, x, y, z, power, kelvin = 5600) {
     mode: "led",
     track: true,
     aim: null,
+    follow: false,
     enabled: true,
     gel: "#ffffff",
   };

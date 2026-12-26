@@ -133,6 +133,33 @@ test("Camera and light targets stay fixed when the source moves and release on m
   frame(s, "bust");
   assert.ok(Math.abs(aimPoint(s, s.camera).project(camera(s.camera)).y) < 1e-6);
 });
+test("A moved light keeps its direction unless it is set to stay on its target", () => {
+  const s = setup(),
+    lamp = s.gear[0],
+    { yaw, tilt } = lamp;
+  assert.equal(lamp.follow, false);
+  // The lights still go along when the model changes height or pose.
+  pose(s, "floor");
+  assert.ok(aimPoint(s, lamp).distanceTo(face(s)) < 1e-6);
+  pose(s, "stand");
+  const move = () => {
+    manual(lamp, "x");
+    lamp.x += 1.5;
+    constrain(s);
+  };
+  const before = [lamp.yaw, lamp.tilt];
+  move();
+  assert.deepEqual([lamp.yaw, lamp.tilt, lamp.track], [...before, false]);
+  near(lamp.yaw, yaw, 0.01);
+  near(lamp.tilt, tilt, 0.01);
+  lamp.follow = true;
+  constrain(s);
+  const target = aimPoint(s, lamp);
+  move();
+  assert.ok(aimPoint(s, lamp).distanceTo(target) < 1e-6);
+  assert.notEqual(lamp.yaw, before[0]);
+  assert.deepEqual(loadSetup(JSON.stringify(s)), s);
+});
 test("Older setups retain manual edits and get the new default height", () => {
   const s = setup("split");
   delete s.model.height;
@@ -237,10 +264,11 @@ test("A close square diffuser follows its projected solid angle and approaches i
   const s = setup("single"),
     lamp = s.gear[0];
   lamp.mod = "square";
-  const l = source(lamp, s);
   // Compare a flat panel with the formula, without the hot centre.
-  const { sample } = l;
-  l.sample = (...args) => ({ ...sample(...args), weight: 1 });
+  const { bright } = mods.square;
+  mods.square.bright = [0, 0, 1, 0];
+  const l = source(lamp, s);
+  mods.square.bright = bright;
   const radiance = l.glow.dot(V(0.2126, 0.7152, 0.0722));
   // On axis a uniformly bright square subtends 4t atan(t) projected
   // steradians, with t the sine of the angle to the middle of a side.
@@ -261,18 +289,65 @@ test("A hot centre moves light across the diffuser without changing the total", 
   const ratio = (mod) => {
     lamp.mod = mod;
     const l = source(lamp, s);
-    const points = Array.from({ length: PASSES }, (_, i) => sampleSource(l, i));
-    near(points.reduce((sum, p) => sum + p.weight, 0) / PASSES, 1);
-    const reach = Math.min(...l.extent);
-    const mean = (list) => list.reduce((sum, p) => sum + p.weight, 0) / list.length;
+    const sum = (list) => list.reduce((sum, p) => sum + p.weight, 0);
+    const few = Array.from({ length: PASSES }, (_, i) => sampleSource(l, i));
+    near(sum(few) / PASSES, 1);
+    // Every pass carries nearly the same light, so a drag never flickers.
+    assert.ok(few.every((p) => p.weight > 0.6 && p.weight < 1.5) || mod === "dish", mod);
+    // Brightness is the light that leaves each part, over the size of that part.
+    const points = Array.from({ length: 32 * PASSES }, (_, i) => sampleSource(l, i));
+    const reach = Math.min(...l.extent),
+      disc = (r) => Math.PI * (r * reach) ** 2;
     const from = (p) => p.position.distanceTo(l.position) / reach;
-    return mean(points.filter((p) => from(p) < 0.3)) / mean(points.filter((p) => from(p) > 0.8));
+    return (
+      sum(points.filter((p) => from(p) < 0.3)) /
+      disc(0.3) /
+      (sum(points.filter((p) => from(p) > 0.8)) / (l.area - disc(0.8)))
+    );
   };
   // About a stop from centre to edge, and a dark plate in a beauty dish.
   for (const mod of ["octa", "softbox", "square", "strip"])
     assert.ok(ratio(mod) > 1.6 && ratio(mod) < 3, mod);
   assert.ok(ratio("hard") > 5);
   assert.ok(ratio("dish") < 0.3);
+});
+test("A grid passes half the light at its rated angle, keeps the axis bright and cuts the spill", async () => {
+  const s = setup("single"),
+    lamp = s.gear[0];
+  lamp.mod = "strip";
+  const at = (grid, angle, side = "right") => {
+    lamp.grid = grid;
+    const l = source(lamp, s),
+      a = (angle * Math.PI) / 180;
+    return l.flux(
+      l.position
+        .clone()
+        .addScaledVector(l.forward, 5 * Math.cos(a))
+        .addScaledVector(l[side], 5 * Math.sin(a)),
+    ).x;
+  };
+  for (const grid of [20, 30, 40, 50]) {
+    near(at(grid, 0) / at(0, 0), 0.9);
+    for (const side of ["right", "up"]) near(at(grid, grid / 2, side) / at(0, grid / 2, side), 0.45);
+    assert.equal(at(grid, 50), 0);
+  }
+  // The wall behind the model loses the light that the key spilled on it.
+  const spill = (grid) => {
+    lamp.grid = grid;
+    return illuminate(s)
+      .bounces.filter((b) => !b.body && !b.gate)
+      .reduce((sum, b) => sum + b.power.y, 0);
+  };
+  assert.ok(spill(30) < spill(0) / 3);
+  lamp.grid = 40;
+  assert.deepEqual(await decodeSetup(await encodeSetup(s)), s);
+  for (const change of [{ grid: 35 }, { grid: "40" }, { mod: "umbrella" }]) {
+    const bad = structuredClone(s);
+    Object.assign(bad.gear[0], change);
+    assert.throws(() => loadSetup(JSON.stringify(bad)));
+  }
+  delete lamp.grid;
+  assert.equal(loadSetup(JSON.stringify(s)).gear[0].grid, 0);
 });
 test("A flag or unlit softbox intercepts a key and a blocked beam cannot register at the face", () => {
   const s = setup("single"),

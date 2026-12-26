@@ -6,7 +6,7 @@ import { emissionGLSL, minDistanceSq, sampleSource, PASSES } from "./emitters.js
 export { PASSES };
 
 export const LAYER = { view: 0, caster: 1, fixture: 2, fine: 3, coarse: 4, set: 5 }; // set: seen only in the room view
-export const MAT = { plain: 1, skin: 2, suit: 3, hair: 4, eye: 5, floor: 7 };
+export const MAT = { plain: 1, skin: 2, suit: 3, hair: 4, eye: 5, paper: 6, floor: 7 };
 const HEAD_MAP = 768,
   WIDE_MAP = 1280,
   BOUNCE_MAP = 384;
@@ -45,6 +45,7 @@ export function surface({
       focus: { value: 1 },
       bright: { value: new THREE.Vector4(0, 0, 1, 0) },
       level: { value: 1 },
+      grid: { value: 0 },
       extent: { value: new THREE.Vector2(1, 1) },
       hairStyle: { value: hairStyle },
       ...shared,
@@ -63,7 +64,7 @@ export function surface({
       uniform vec3 color, glow; uniform float id, rough, spec, hairStyle;
       uniform vec3 eyes[2], eyeForward;
       uniform bool emitting, reflection; uniform int kind, gobo;
-      uniform vec2 cone, extent; uniform float goboScale, focus, level; uniform vec4 bright;
+      uniform vec2 cone, extent; uniform float goboScale, focus, level, grid; uniform vec4 bright;
       ${emissionGLSL}
       ${frameGLSL}
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
@@ -84,7 +85,7 @@ export function surface({
         if(emitting && gl_FrontFacing){
           vec3 dir = normalize(viewLocal);
           float k = distribution(dir.z, dir.y, cone, kind) / max(dir.z, .0001);
-          k *= level*brightness(bright, local.xy/extent);
+          k *= level*brightness(bright, local.xy/extent)*louver(dir.xy/max(dir.z,.0001), grid);
           if(gobo > 0 && k > 0.) k *= cookie(gobo, (dir.xy/dir.z + local.xy/focus)*goboScale);
           c = glow*k; s = -1.;
         }
@@ -235,6 +236,7 @@ const lightMaterial = new THREE.ShaderMaterial({
     cone: { value: new THREE.Vector2() },
     gobo: { value: 0 },
     goboScale: { value: 1 },
+    grid: { value: 0 },
     projectionShift: { value: new THREE.Vector2() },
     eye: { value: new THREE.Vector3() },
   },
@@ -243,7 +245,7 @@ const lightMaterial = new THREE.ShaderMaterial({
     out vec4 o; in vec2 uv0; uniform sampler2D gPos,gNor,gAlb,mapA,mapB; uniform mat4 mA,mB,clip; uniform int kind, gobo, useA;
     uniform vec3 lp,lf,lr,lu,intensity,eye;
     uniform vec2 cone,projectionShift,turn;
-    uniform float lobe, soft, goboScale;
+    uniform float lobe, soft, goboScale, grid;
     uniform vec3 origin, gate, bounceNormal; uniform float radiusSq, texelAngle;
     ${emissionGLSL}
     ${frameGLSL}
@@ -294,6 +296,13 @@ const lightMaterial = new THREE.ShaderMaterial({
       coverage = 1.-smoothstep(.67,.99,edge);
       return distance(p,from)-texture(m,s.xy*.5+.5).r;
     }
+    // What the sampled point sends along -L, before anything blocks it.
+    float sent(vec3 L, float cl, float d2){
+      vec2 slope = vec2(dot(-L,lr),dot(-L,lu))/cl;
+      float e = distribution(cl,-L.y,cone,kind)*louver(slope,grid) / max(d2,${minDistanceSq});
+      if(gobo>0 && e>0.) e *= cookie(gobo, (slope+projectionShift)*goboScale);
+      return e;
+    }
     // Light from the sampled point that reaches a surface, per unit intensity.
     float arrive(vec3 P, vec3 N){
       vec3 L = lp-P;
@@ -301,9 +310,7 @@ const lightMaterial = new THREE.ShaderMaterial({
       L /= max(sqrt(d2),.0001);
       float nl = dot(N,L), cl = dot(-L,lf);
       if(cl<=0. || nl<=0.) return 0.;
-      float e = distribution(cl,-L.y,cone,kind) / max(d2,${minDistanceSq});
-      if(gobo>0 && e>0.)
-        e *= cookie(gobo, (vec2(dot(-L,lr),dot(-L,lu))/cl+projectionShift)*goboScale);
+      float e = sent(L,cl,d2);
       if(e<=0.) return 0.;
       // Blend over the edge of the face map so the change in shadow
       // resolution never draws a line across the model's neck.
@@ -397,8 +404,7 @@ const lightMaterial = new THREE.ShaderMaterial({
           // light travelled through thin tissue. Distances are in feet.
           float path = depthGap(mapA,mA,lp,P,coverage);
           if(coverage>0. && path>0. && path<.04){
-            float through = distribution(cl,-L.y,cone,kind) / max(d2,${minDistanceSq});
-            if(gobo>0) through *= cookie(gobo, (vec2(dot(-L,lr),dot(-L,lu))/cl+projectionShift)*goboScale);
+            float through = sent(L,cl,d2);
             vec3 transmission = vec3(.36,.12,.055)*exp(-path*vec3(150.,400.,620.));
             light += al.rgb*transmission*(through*coverage*smoothstep(0.,.2,-nl)*(.18-.82*nl)/PI);
           }
@@ -410,6 +416,7 @@ const lightMaterial = new THREE.ShaderMaterial({
 
 // The preview carries linear light between edits. Alpha holds the distance to
 // the visible surface so a moving panel cannot leave an afterimage on the model.
+// The distance is negative on the backdrop, which may itself move.
 const previewMaterial = new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3,
   depthTest: false,
@@ -427,13 +434,14 @@ const previewMaterial = new THREE.ShaderMaterial({
     reproject: { value: false },
     scale: { value: 1 },
     weight: { value: 0 },
+    shift: { value: 0 },
   },
   vertexShader: quadVert,
   fragmentShader: `
     out vec4 o; in vec2 uv0;
     uniform sampler2D sum, surface, previous, normals, albedo;
     uniform float radius;
-    uniform float scale, weight; uniform bool reproject;
+    uniform float scale, weight, shift; uniform bool reproject;
     uniform vec3 eye, lastEye; uniform mat4 lastClip;
     // Filter only fresh, undersampled lighting. Reject other surfaces and
     // restore the local material so detail in the skin and clothing survives.
@@ -462,7 +470,8 @@ const previewMaterial = new THREE.ShaderMaterial({
     void main(){
       vec4 P=texture(surface, uv0);
       float d=P.a>0.?distance(P.xyz,eye):0.;
-      o=vec4(smoothLight(P,texture(sum,uv0).rgb)*scale,d);
+      bool paper=P.a==${MAT.paper}.;
+      o=vec4(smoothLight(P,texture(sum,uv0).rgb)*scale,paper?-d:d);
       if(weight<=0. || d<=0.) return;
       vec2 uv=uv0;
       if(reproject){
@@ -473,6 +482,7 @@ const previewMaterial = new THREE.ShaderMaterial({
       vec4 prior=texture(previous,uv);
       float depth=distance(P.xyz,lastEye);
       float visible=1.-smoothstep(.009,.035,abs(prior.a-depth)/max(1.,depth*.2));
+      if(paper) visible=prior.a<0.?shift:0.;
       o.rgb=mix(o.rgb,prior.rgb,weight*visible);
     }`,
 });
@@ -602,6 +612,7 @@ export class View {
     this.history = false;
     this.resolved = false;
     this.persistence = 1;
+    this.shift = 0;
   }
 }
 
@@ -781,6 +792,7 @@ export class Engine {
         u.lu.value.copy(s.up);
         u.gobo.value = s.gobo || 0;
         u.goboScale.value = s.goboScale || 1;
+        u.grid.value = s.grid || 0;
         if (s.gobo) {
           // Rays sampled across the lens agree on the pattern at the focus plane.
           const offset = q.position.clone().sub(s.position).divideScalar(s.focus);
@@ -888,6 +900,7 @@ export class Engine {
       .equals(view.lastClip);
     u.scale.value = env.exposure / view.count;
     u.weight.value = weight;
+    u.shift.value = Math.exp(-0.2 * view.shift * view.count);
     this.quad.material = previewMaterial;
     this.renderer.setRenderTarget(view.composite);
     this.renderer.render(this.quadScene, this.quadCam);

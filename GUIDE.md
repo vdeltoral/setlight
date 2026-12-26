@@ -56,7 +56,7 @@ Choose **Model** in the scene. Face shape, body type, hairstyle and outfit can c
 | Camera grid | T |
 | Show all shortcuts | ? |
 
-Drag the white four-way handle to move the selected object. After you aim a light, you can drag its head or stand directly. The amber crosshair stays at the point you set. Click the light in the scene list to return to **Move** and show its XYZ axes.
+Drag the white four-way handle to move the selected object. After you aim a light, you can drag its head or stand directly. A light keeps its pan and tilt when you move it. Tick **Stay on target when moved** in the light settings to turn it toward the amber crosshair instead. Click the light in the scene list to return to **Move** and show its XYZ axes.
 
 The studio shows **Pan**, **Tilt** and **Roll** together. The camera adds **Zoom**. Hard lights and gobos add **Beam**. Drag a ring to set the angle, or drag across its center to change the current value. On short screens, drag the numbers below the studio. Arrow keys adjust a focused control. Escape cancels a drag.
 
@@ -68,13 +68,17 @@ Choose **Transform** for numeric placement. X runs left to right, Y measures hei
 
 Drag the blue camera target or the amber light target in the studio. The target moves across the viewing plane. Hold **Shift** to change only its height. Choose **Aim** to move the target along one axis or click a point on the model, a panel, the floor or the backdrop. The arrow keys move the target in Aim mode. Shift with the up or down arrow changes height.
 
-The XYZ readout beside the target shows its coordinates in the studio. Click the readout to edit the **Target** fields in **Transform**. The target stays fixed when the camera or light moves. Use **Track model** or **Aim at face** to follow the model again. Setting pan or tilt manually releases the target. Roll preserves the direction.
+The XYZ readout beside the target shows its coordinates in the studio. Click the readout to edit the **Target** fields in **Transform**. The camera stays on its target when it moves. A light does this only with **Stay on target when moved** ticked. **Side angle** swings the light around the face and turns it by the same amount. Use **Track model** or **Aim at face** to follow the model again. Setting pan or tilt manually releases the target. Roll preserves the direction.
 
 Drag a blue frame corner inward for a longer lens or outward for a wider shot. On a standard reflector or gobo, drag an amber square to change the beam angle from 10° to 100°. The dashed outline shows the beam at the target distance. Use **Size** for a softbox.
 
 The model defaults to 5′10″. **Standing height** in the Model panel applies to every pose. The camera footer shows the straight-line distance to the model’s face. The camera panel lists camera height separately.
 
 The default frame is 36 × 24 mm. Equivalent lenses match the diagonal angle of view. The framing differs slightly between 3:2 and 4:3 sensors. Full-body framing uses the model silhouette, including seated poses.
+
+### Grid
+
+Octaboxes, softboxes and stripboxes take a fabric **Grid** of 20°, 30°, 40° or 50°. A grid keeps the light off the backdrop and out of the lens. A small box keeps nearly all its brightness on the axis. A large box close to the model loses more, because the light from its edges arrives at an angle. The rating is the full angle between the points where half of the light gets through. Manufacturers rate grids in different ways, so a real 40° grid can be wider or narrower.
 
 ### Optical snoot
 
@@ -91,7 +95,7 @@ For a quick comparison, capture a reference with **B** in **Window blinds**, the
 3. Choose **Meter at 1 m**. Replace the estimate with the measured lux for continuous light or the flash f-number at ISO 100. For f/8, enter **8**.
 4. Set the dimmer or flash power for the shot. Add any gel after you enter the reading.
 
-Changing the size or beam angle recalculates the reading from the same total output. Measure again for the new setting. Changing the modifier, switching source type or choosing **Rated** clears the measurement. Optical snoots use rated power only.
+Changing the size, grid or beam angle recalculates the reading from the same total output. Measure again for the new setting. Changing the modifier, switching source type or choosing **Rated** clears the measurement. Optical snoots use rated power only.
 
 Open **Histogram and light meter** to compare direct light at the face. Each row gives the f-stop for that source alone at the camera’s ISO and shutter speed. The strongest source reads 0 EV. A light at −2 EV delivers one quarter as much direct exposure. The virtual flat receptor faces each source in turn. These readings exclude bounce, white balance and exposure compensation.
 

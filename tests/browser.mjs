@@ -134,12 +134,9 @@ async function redraw() {
       ),
   );
 }
-async function lightingMotion() {
-  await click("[data-key=clamshell]");
-  await select("disc");
-  await stable();
-  // Check the penumbra under the chin on every presented frame, including
-  // the transition from a converged image to a moving reflector and back.
+// Check the penumbra under the chin on every presented frame, including
+// the transition from a converged image to a moving object and back.
+async function steady(name, knob, dx, dy) {
   const probe = await page.evaluateHandle(() => {
     const photo = document.querySelector("#photo");
     const canvas = document.createElement("canvas");
@@ -180,13 +177,25 @@ async function lightingMotion() {
       return { peak, frames };
     };
   });
-  await drag("#room .knob.x", 14, 0);
+  await drag(knob, dx, dy);
   await stable();
   const { peak, frames } = await probe.evaluate((f) => f());
   await probe.dispose();
-  assert.ok((await read()).gear[1].x > 0);
   assert.ok(frames >= 3, "The live preview must respond during the drag");
-  assert.ok(peak < 12, "Reflector motion flashed by " + peak + " levels under the chin");
+  assert.ok(peak < 12, name + " flashed by " + peak + " levels under the chin");
+  return peak;
+}
+async function lightingMotion() {
+  await click("[data-key=clamshell]");
+  await select("disc");
+  await stable();
+  await steady("Reflector motion", "#room .knob.x", 14, 0);
+  assert.ok((await read()).gear[1].x > 0);
+  // Moving the backdrop must not flash the face back to its first few samples.
+  await select("paper");
+  const { z } = (await read()).paper;
+  await steady("Backdrop motion", "#room .knob.z", -30, 12);
+  assert.notEqual((await read()).paper.z, z);
   await btn("Turn off Key light");
   assert.deepEqual(await pixels(), [0, 0, 0]);
   console.log("Continuous reflector motion, shadow stability and clearing previous light passed");
@@ -229,10 +238,22 @@ async function aimControls() {
   assert.equal(next.aim.x, light.aim.x);
   assert.equal(next.aim.z, light.aim.z);
   await btn("Move");
+  // A moved light keeps its direction, or its target when that is ticked.
   await drag("#room .knob.y", 0, -32);
-  assert.deepEqual((await read()).gear[0].aim, next.aim);
+  const raised = (await read()).gear[0];
+  assert.ok(raised.y > next.y);
+  assert.deepEqual([raised.yaw, raised.tilt, raised.aim], [next.yaw, next.tilt, null]);
+  await press("Meta+z");
+  await btn("Stay on target when moved");
+  await drag("#room .knob.y", 0, -32);
+  const followed = (await read()).gear[0];
+  assert.deepEqual(followed.aim, next.aim);
+  assert.ok(followed.tilt < next.tilt);
   await btn("Aim at face");
   assert.equal((await read()).gear[0].aim, null);
+  await drag("#room .knob.y", 0, -32);
+  assert.equal((await read()).gear[0].track, true);
+  await btn("Stay on target when moved");
   await select("camera");
   await press("3");
   const c = await onTarget("#room .target.camera", "camera", -18, 23);
@@ -322,7 +343,8 @@ async function studioInteractions() {
   await page.mouse.up();
   await inMove();
   assert.notEqual((await read()).gear[0].x, initial.x);
-  assert.equal((await read()).gear[0].track, initial.track);
+  assert.equal((await read()).gear[0].track, false);
+  assert.equal((await read()).gear[0].yaw, initial.yaw);
   await press("Meta+z");
   assert.deepEqual((await read()).gear[0], initial);
   await click("#room .target.light");
@@ -355,7 +377,7 @@ async function studioInteractions() {
   await inMove();
   const moved = (await read()).gear[0];
   assert.notEqual(moved.x, old.x);
-  assert.deepEqual(moved.aim, old.aim);
+  assert.deepEqual([moved.aim, moved.yaw, moved.tilt], [null, old.yaw, old.tilt]);
   await press("Meta+z");
   await click("#room .target.light");
   await press("Escape");
@@ -823,7 +845,7 @@ const sections = {
     await page.addScriptTag({ content: outputFiles[0].text });
     const results = await page.evaluate(() => window.checkLight());
     console.log("Grey card, blocked catchlights and sample order", results);
-    for (const key of ["continuous", "flash", "slow"])
+    for (const key of ["continuous", "gridded", "flash", "slow"])
       for (const code of results[key]) assert.ok(Math.abs(code - 118) <= 2, key + " grey card " + code);
     for (const code of results.half) assert.ok(Math.abs(code - 81) <= 3, "One stop down " + code);
     for (const code of results.deep) assert.ok(Math.abs(code - 19) <= 3, "Four stops down " + code);
@@ -852,6 +874,13 @@ const sections = {
     assert.equal(await role("spinbutton", "Full power f-stop · ISO 100").inputValue(), "11.3");
     await choose("Modifier", "Softbox");
     assert.equal((await read()).gear[0].output, 0);
+    const open = await pixels();
+    await choose("Grid", "20°");
+    assert.equal((await read()).gear[0].grid, 20);
+    assert.ok((await pixels())[0] < open[0]);
+    await choose("Modifier", "Umbrella");
+    assert.equal((await read()).gear[0].grid, 0);
+    assert.equal(await el('button.picker[aria-label^="Grid,"]').count(), 0);
     await btn("Reset preset");
     await number("Output", 15);
     const dim = await pixels();
