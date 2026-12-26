@@ -577,20 +577,7 @@ export class Inspector {
       );
       if (o.type === "bounce") section(tracking());
       if (o === c) section(lens());
-      if (o.type === "light")
-        section(
-          beam(),
-          focusControl(),
-          slider(
-            "Stand offset",
-            -6 * k,
-            6 * k,
-            0.01,
-            unit,
-            () => o.boom * k,
-            (v) => (o.boom = v / k),
-          ),
-        );
+      if (o.type === "light" && beamAngle(o)) section(beam(), focusControl());
       if (o.grounded !== undefined)
         section(
           toggle(

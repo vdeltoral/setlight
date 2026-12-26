@@ -59,6 +59,21 @@ test("Every stock setup round trips and points the camera at the model", () => {
     assert.ok(Math.abs(face(s).project(camera(s.camera)).x) < 0.01);
   }
 });
+test("Lights float, even in old setups with a stand offset. Camera and paper keep their supports", () => {
+  const old = setup();
+  old.gear[0].boom = 3;
+  const s = loadSetup(JSON.stringify(old));
+  assert.deepEqual(s, setup());
+  const studio = new Studio();
+  studio.set(s);
+  for (const light of s.gear) {
+    const group = studio.parts.get(light.id);
+    assert.deepEqual(group.children, [group.userData.head]);
+    assert.equal(group.userData.panel.parent, group.userData.head);
+  }
+  assert.equal(studio.parts.get("camera").userData.stand.userData.struts.length, 4);
+  assert.equal(studio.parts.get("paper").children.filter((g) => g.userData.struts).length, 2);
+});
 test("Full length fits every pose on every sensor, including the nearest foot", () => {
   const s = setup(),
     studio = new Studio(),

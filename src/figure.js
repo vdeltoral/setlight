@@ -41,6 +41,8 @@ function read(buf) {
   const partIndex = head.triangles.map((t) => attribute(index.slice(from, (from += t * 3)))),
     wholeIndex = attribute(index),
     lowIndex = attribute(coarse);
+  // Vertices are packed in order of first use, with skin first.
+  const skinCount = 1 + partIndex[0].array.reduce((a, b) => Math.max(a, b));
   const quantized = [];
   for (const p of head.poses) {
     const q = new Uint16Array(head.vertices * 3),
@@ -74,25 +76,81 @@ function read(buf) {
       g.setIndex(index);
       return g;
     };
+    const eyes = p.eyes.map((e) => V(...e)),
+      fwd = V(...p.forward),
+      up = V(...p.up),
+      mid = eyes[0].clone().add(eyes[1]).multiplyScalar(0.5);
+    shapeLids(position, skinCount, mid, fwd, up);
     const whole = geometry(wholeIndex);
     whole.computeVertexNormals();
     whole.computeBoundingBox();
-    const eyes = p.eyes.map((e) => V(...e)),
-      fwd = V(...p.forward),
-      mid = eyes[0].clone().add(eyes[1]).multiplyScalar(0.5);
     return {
       parts: partIndex.map((index) => geometry(index, whole.getAttribute("normal"))),
       whole,
       low: geometry(lowIndex),
       eyes,
+      mid,
       forward: fwd,
-      up: V(...p.up),
+      up,
       face: V(...p.nose),
       head: mid.clone().addScaledVector(fwd, -0.22),
       seat: p.seat && V(...p.seat),
       bounds: whole.boundingBox,
     };
   }
+}
+
+// Round the lower lid into the cheek and recess the fold beneath it. Work
+// in head space before computing normals so the fold also casts a shadow.
+function shapeLids(position, skinCount, mid, forward, up) {
+  const right = V().crossVectors(up, forward);
+  const v = V();
+  for (let i = 0; i < skinCount; i++) {
+    v.fromBufferAttribute(position, i).sub(mid);
+    const y = v.dot(up);
+    if (y > -0.009 || y < -0.085 || v.dot(forward) < 0) continue;
+    const x = (Math.abs(v.dot(right)) - 0.09925) / 0.056;
+    if (Math.abs(x) >= 1) continue;
+    const arc = y + 0.031 - 0.014 * x * x - 0.004 * x;
+    const lid = Math.exp(-((arc / 0.009) ** 2));
+    const fold = Math.exp(-(((arc + 0.018) / 0.013) ** 2));
+    const depth =
+      (0.0043 * lid - 0.0008 * fold) * (1 - x * x) ** 2 * THREE.MathUtils.smoothstep(-y, 0.009, 0.019);
+    v.add(mid).addScaledVector(forward, depth);
+    position.setXYZ(i, v.x, v.y, v.z);
+  }
+}
+
+// The cheek and the side of the nose that return light into each socket.
+// Locate them once in the rest shape. The same vertices follow every pose
+// and face shape, even when a tight crop leaves them out of the photograph.
+let landmarks;
+export function eyePatches(skin) {
+  if (!landmarks) {
+    const rest = POSES.stand,
+      v = V();
+    const indices = new Set(rest.parts[0].index.array);
+    landmarks = [1, -1].flatMap((side) =>
+      [V(0.094, -0.073, 0.055), V(0.028, -0.064, 0.1)].map((offset) => {
+        offset.x *= side;
+        const target = offset.add(rest.mid);
+        let best,
+          least = Infinity;
+        for (const i of indices) {
+          const d = v.fromBufferAttribute(rest.whole.attributes.position, i).distanceToSquared(target);
+          if (d < least) {
+            best = i;
+            least = d;
+          }
+        }
+        return best;
+      }),
+    );
+  }
+  return landmarks.map((i) => ({
+    p: V().fromBufferAttribute(skin.attributes.position, i),
+    n: V().fromBufferAttribute(skin.attributes.normal, i),
+  }));
 }
 
 // Each pose shares the standing mesh's vertex order. Use that rest shape
@@ -140,8 +198,7 @@ export function figure(model) {
     round: [0.092, 0.088, 0.035, -0.019, 0.06],
     heart: [-0.087, 0.05, 0.064, 0.006, -0.13],
   }[model.face];
-  const mid = base.eyes[0].clone().lerp(base.eyes[1], 0.5),
-    v = V();
+  const v = V();
   for (let i = 0; i < pos.count; i++) {
     const y = rest.getY(i);
     v.fromBufferAttribute(pos, i);
@@ -203,7 +260,7 @@ export function figure(model) {
     if (i === 0) g.setAttribute("rest", rest);
     return g;
   });
-  return { ...base, parts, whole, low: geometry(base.low, true), custom: true, mid };
+  return { ...base, parts, whole, low: geometry(base.low, true), custom: true };
 }
 
 // The parts of the skin mesh that a shirt covers, in rest coordinates.

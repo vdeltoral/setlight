@@ -99,8 +99,6 @@ async function start() {
         distance = i ? 3.9 : 5;
       light.x = target.x + distance * Math.sin(a);
       light.z = target.z + distance * Math.cos(a);
-      // Offset the stand when the key passes over the optical axis.
-      if (!i) light.boom = (light.x < 0 ? -1 : 1) * Math.max(0, 2.8 - Math.abs(light.x) * 0.95);
     });
     constrain(s);
     studio.set(s);

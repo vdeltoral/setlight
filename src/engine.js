@@ -118,8 +118,8 @@ export function surface({
             c *= mix(vec3(1.),vec3(.85,.35,.42),lip); r = mix(r,.33,lip);
             float blush=exp(-pow(abs(x-.144)/.064,2.)-pow(abs(y+.088)/.052,2.))*smoothstep(.008,.075,z);
             c*=mix(vec3(1.),vec3(1.08,.76,.8),blush);
-            float socket=exp(-pow(abs(x-.10)/.071,2.)-pow(abs(y-.008)/.038,2.));
-            c*=mix(vec3(1.),vec3(.72,.54,.48),socket);
+            float socket=exp(-pow(abs(x-.10)/.068,2.)-pow(abs(y-.012)/.038,2.));
+            c*=mix(vec3(1.),vec3(.75,.69,.66),socket);
             float freckles=smoothstep(.34,.48,texture3DNoise(local*164.).x)*blush;
             c*=1.-freckles*.32;
           }
@@ -162,9 +162,13 @@ export function surface({
           vec3 d = wp - e; float R = length(d); d /= R; float a = degrees(acos(clamp(dot(d,eyeForward),-1.,1.)));
           vec3 right = normalize(eyes[0]-eyes[1]);
           float az = atan(dot(d,cross(eyeForward,right)),dot(d,right));
-          vec3 iris = mix(vec3(.18,.087,.038),vec3(.025,.014,.009),smoothstep(16.,26.,a));
-          iris *= .72+.56*hash(vec2(floor(az*41.),1.));
-          c = mix(mix(vec3(.004),iris,smoothstep(9.,11.,a)), vec3(.56,.53,.50), smoothstep(26.,29.,a));
+          vec3 iris = mix(vec3(.21,.108,.052),vec3(.036,.021,.013),smoothstep(17.,23.,a));
+          iris *= .79+.42*hash(vec2(floor(az*41.),1.));
+          vec3 white = mix(vec3(.70,.68,.64),vec3(.56,.43,.39),smoothstep(29.,55.,a));
+          c = mix(mix(vec3(.004),iris,smoothstep(8.,10.,a)), white, smoothstep(23.,26.,a));
+          // The upper lid covers more of the eye towards the corners.
+          float x = dot(d,right), y = dot(d,cross(eyeForward,right));
+          c *= 1.-.67*smoothstep(-.085,.27,y+.32*x*x);
           n = normalize(d-eyeForward*(.34*(1.-smoothstep(25.,48.,a))));
           r = .21; s = .025;
         }
@@ -244,11 +248,16 @@ const lightMaterial = new THREE.ShaderMaterial({
     grid: { value: 0 },
     projectionShift: { value: new THREE.Vector2() },
     eye: { value: new THREE.Vector3() },
+    eyes: shared.eyes,
+    eyeForward: shared.eyeForward,
+    skinTone: { value: null },
+    patchPos: { value: [] },
+    patchNor: { value: [] },
   },
   vertexShader: quadVert,
   fragmentShader: `
     out vec4 o; in vec2 uv0; uniform sampler2D gPos,gNor,gAlb,mapA,mapB; uniform mat4 mA,mB,clip; uniform int kind, gobo, useA;
-    uniform vec3 lp,lf,lr,lu,intensity,eye;
+    uniform vec3 lp,lf,lr,lu,intensity,eye,eyes[2],eyeForward,skinTone,patchPos[4],patchNor[4];
     uniform vec2 cone,projectionShift,turn;
     uniform float lobe, soft, cell, goboScale, grid;
     uniform vec3 origin, gate, bounceNormal; uniform float radiusSq, texelAngle;
@@ -415,6 +424,29 @@ const lightMaterial = new THREE.ShaderMaterial({
       // Too few points would tint the skin. Balance the colours in a glide frame.
       return cell>0. ? sum/whole : sum;
     }
+    // The room's bounce samples are too far apart to resolve the sockets.
+    // Use the same source and shadow maps to light the cheek and nose.
+    vec3 eyeBounce(vec3 P, vec3 N, vec3 V, vec3 albedo, bool ocular){
+      int i = distance(P,eyes[0]) < distance(P,eyes[1]) ? 0 : 1;
+      float span = distance(eyes[0],eyes[1]);
+      vec3 d = (P-eyes[i])/span;
+      float weight = ocular ? 1. : .55*(1.-smoothstep(.12,.38,length(d-.25*eyeForward)));
+      if(weight<=0.) return vec3(0.);
+      vec3 bounce = vec3(0.);
+      for(int j=0;j<2;j++){
+        int k = 2*i+j;
+        float e = arrive(patchPos[k],patchNor[k]);
+        if(e<=0.) continue;
+        vec3 ray = normalize(patchPos[k]-P);
+        // The broad diffuse return wraps around the eye. Only the tear
+        // film reflects a distinct image of the two patches.
+        float wrap = .71+.68*dot(N,ray);
+        float shine = ocular ? .025*pow(max(0.,dot(reflect(-V,N),ray)),12.) : 0.;
+        float area = j==0 ? .33 : .13;
+        bounce += e*(albedo*wrap*area+shine);
+      }
+      return weight*bounce*(.60*skinTone+.13)/PI;
+    }
     void main(){
       vec4 p = texture(gPos,uv0);
       if(p.w < .5) discard;
@@ -425,7 +457,8 @@ const lightMaterial = new THREE.ShaderMaterial({
       L /= max(sqrt(d2),.0001);
       float nl = dot(N,L), cl = dot(-L,lf), wide = cell/sqrt(max(d2,.01));
       bool skin = p.w == ${MAT.skin}.;
-      if(cl<=0. || (nl<=0. && (!skin || kind==3))) discard;
+      bool ocular = p.w == ${MAT.eye}.;
+      if(cl<=0. || (nl<=0. && ((!skin && !ocular) || kind==3))) discard;
       vec3 V = normalize(eye-P);
       float coverage = 0.;
       if(kind == 3){
@@ -448,8 +481,9 @@ const lightMaterial = new THREE.ShaderMaterial({
       }
       float e = arrive(P,N);
       vec3 light = vec3(0.);
+      if(ocular || skin) light = eyeBounce(P,N,V,al.rgb,ocular);
       if(e>0.){
-        light = reflectance(N,V,L,nl,al,nr.a,p.w,wide)*e;
+        light += reflectance(N,V,L,nl,al,nr.a,p.w,wide)*e;
         // Scattering replaces the diffuse part, and leaves the shine sharp.
         if(skin) light -= al.rgb*(e*(1.-al.a)/PI);
       }
@@ -1314,9 +1348,13 @@ export class Engine {
     r.setRenderTarget(target);
     r.render(this.quadScene, this.quadCam);
   }
-  setFigure([a, b], f) {
+  setFigure({ eyes: [a, b], forward, skin, patchPos, patchNor }) {
     shared.eyes.value[0].copy(a);
     shared.eyes.value[1].copy(b);
-    shared.eyeForward.value.copy(f);
+    shared.eyeForward.value.copy(forward);
+    const u = lightMaterial.uniforms;
+    u.skinTone.value = skin;
+    u.patchPos.value = patchPos;
+    u.patchNor.value = patchNor;
   }
 }

@@ -417,13 +417,14 @@ async function studioInteractions() {
   await click("#room .target.light");
   await el("#room .target.light").waitFor();
   await dials("Pan", "Tilt", "Roll");
-  // The key stand is just a few pixels wide. Start slightly beside it at this viewport.
+  // The space below the key used to select and drag its stand.
   const initial = (await read()).gear[0];
   await page.mouse.move(114, 410);
   await redraw();
-  assert.equal(await el("#room canvas").evaluate((n) => getComputedStyle(n).cursor), "move");
+  assert.notEqual(await el("#room canvas").evaluate((n) => getComputedStyle(n).cursor), "move");
+  await page.mouse.move(159, 323);
   await page.mouse.down();
-  await page.mouse.move(143, 424, { steps: 4 });
+  await page.mouse.move(186, 335, { steps: 4 });
   await page.mouse.up();
   await inMove();
   assert.notEqual((await read()).gear[0].x, initial.x);
@@ -431,15 +432,6 @@ async function studioInteractions() {
   assert.equal((await read()).gear[0].yaw, initial.yaw);
   await press("Meta+z");
   assert.deepEqual((await read()).gear[0], initial);
-  await click("#room .target.light");
-  await redraw();
-  await page.mouse.move(159, 323);
-  await page.mouse.down();
-  await page.mouse.move(186, 335, { steps: 4 });
-  await page.mouse.up();
-  await inMove();
-  assert.notEqual((await read()).gear[0].x, initial.x);
-  await press("Meta+z");
   await click("#room .target.light");
   await select("key");
   await inMove();
@@ -552,7 +544,7 @@ async function studioInteractions() {
   await click("[data-key=soft]");
   await redraw();
   console.log(
-    "Moving after aim, stand selection, direct dials, snoot focus, context menus and right-drag passed",
+    "Moving after aim, floating lights, direct dials, snoot focus, context menus and right-drag passed",
   );
 }
 async function output(name, selector) {
@@ -935,6 +927,13 @@ const sections = {
     for (const code of results.deep) assert.ok(Math.abs(code - 19) <= 3, "Four stops down " + code);
     assert.ok(results.glint > 30, "Missing catchlight with an unobstructed softbox");
     assert.ok(results.peak < 5, "A catchlight survives the flag");
+    for (const [pupil, iris, white] of [...results.moving, ...results.finished]) {
+      assert.ok(white > 20 && white > iris + 8 && iris > pupil + 3, "Eye detail lost under the overhead key");
+    }
+    assert.ok(
+      results.unlit.flat().every((v) => v === 0),
+      "Eyes glow with the light off",
+    );
     assert.ok(results.delta < 0.1, "Batch size or drag history changed the finished image");
     for (const [item, delta] of Object.entries(results.motion))
       assert.ok(delta < 3, `Moving the ${item} changed the face by ${delta.toFixed(1)} levels in one step`);

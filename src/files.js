@@ -38,7 +38,6 @@ import {
 import { validateSpace, walls } from "./spaces.js";
 import { fullReading } from "./emitters.js";
 const limits = {
-  boom: [-6, 6],
   x: [-140, 140],
   z: [-140, 160],
   y: [0, 30],

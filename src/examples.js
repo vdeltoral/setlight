@@ -66,8 +66,6 @@ export function firstLight({ angle = -48, gap = 5, flat = false, tall = false } 
     z: f.z + 5.4 * Math.cos(rad(angle)),
     size: 90,
     watts: 520,
-    // Keep the stand out of the shot when the light crosses the lens.
-    boom: Math.abs(angle) < 24 ? (angle < 0 ? -2.7 : 2.7) : 0,
   });
   s.gear = [
     key,

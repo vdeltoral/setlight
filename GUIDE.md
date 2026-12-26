@@ -21,7 +21,7 @@ Open **My Studio** next to **Add**. **Open set** has no walls. Choose **Home stu
 5. Turn **Backdrop** on or off. Select it in the scene to move or rotate the paper, raise the roll or change its color.
 6. Use **Save** in My Studio to keep the room and backdrop. Pick a saved studio to use it with the lights already in the scene. The **Save** button at the top of the app downloads the whole setup.
 
-The outside walls facing the studio view disappear as the view rotates. The camera still sees them. Room limits apply to object positions. A large modifier or stand can extend through a wall.
+The outside walls facing the studio view disappear as the view rotates. The camera still sees them. Room limits apply to object positions. A large modifier can extend through a wall.
 
 ## Model
 
@@ -56,13 +56,13 @@ Choose **Model** in the scene. Face shape, body type, hairstyle and outfit can c
 | Camera grid | T |
 | Show all shortcuts | ? |
 
-Drag the white four-way handle to move the selected object. After you aim a light, you can drag its head or stand directly. A light keeps its pan and tilt when you move it. Tick **Stay on target when moved** in the light settings to turn it toward the amber crosshair instead. Click the light in the scene list to return to **Move** and show its XYZ axes.
+Drag the white four-way handle to move the selected object. Lights float in the studio. After you aim a light, you can drag its head directly. A light keeps its pan and tilt when you move it. Tick **Stay on target when moved** in the light settings to turn it toward the amber crosshair instead. Click the light in the scene list to return to **Move** and show its XYZ axes.
 
 The studio shows **Pan**, **Tilt** and **Roll** together. The camera adds **Zoom**. Hard lights and gobos add **Beam**. Drag a ring to set the angle, or drag across its center to change the current value. On short screens, drag the numbers below the studio. Arrow keys adjust a focused control. Escape cancels a drag.
 
 Right-click an object for its actions. Right-click the floor to add equipment at that point or aim the selection there. Right-drag pans the view. The scene list, presets, camera preview and top toolbar have their own menus. Use the three dots on the tool strip to open object actions on a touch screen.
 
-Choose **Transform** for numeric placement. X runs left to right, Y measures height, and Z runs from the back wall toward the front. Moving the backdrop does not move the origin. The light pivots at the center of its emitting surface. **Stand offset** moves the support sideways for an overhead light.
+Choose **Transform** for numeric placement. X runs left to right, Y measures height, and Z runs from the back wall toward the front. Moving the backdrop does not move the origin. The light pivots at the center of its emitting surface.
 
 ### Aim and zoom
 

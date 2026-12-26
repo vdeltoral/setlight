@@ -209,7 +209,6 @@ export function mirror(s) {
     o.x = -o.x || 0;
     o.yaw = -o.yaw || 0;
     if (o.type !== "paper") o.roll = -o.roll || 0;
-    if (o.boom) o.boom = -o.boom;
     if (o.aim) o.aim.x = -o.aim.x || 0;
   }
   return constrain(s);
@@ -395,7 +394,6 @@ export function light(id, name, mod, x, y, z, power, kelvin = 5600) {
     mod,
     power,
     kelvin,
-    boom: 0,
     beam: 0,
     grid: 0,
     focus: 0,
@@ -455,7 +453,6 @@ export function add(s, type, mod = "octa", source) {
       m.z + 1.35,
       type === "bounce" ? "silver" : type === "flag" ? "black" : "white",
     );
-  if (type === "light" && !source && Math.abs(o.x - m.x) < 1) o.boom = 3;
   s.gear.push(o);
   constrain(s);
   return id;
@@ -529,7 +526,7 @@ export function setup(key = "soft") {
       s.gear = [k, flat];
       break;
     case "clamshell":
-      Object.assign(k, { x: 0, y: 8.3, z: 8.2, mod: "dish", power: 47, boom: 3.3 });
+      Object.assign(k, { x: 0, y: 8.3, z: 8.2, mod: "dish", power: 47 });
       model.yaw = 0;
       s.gear = [k, b];
       break;
@@ -543,7 +540,7 @@ export function setup(key = "soft") {
     case "cross":
       Object.assign(k, { x: -3, y: 5.2, z: 2.8, mod: "strip", power: 70 });
       r.power = 70;
-      Object.assign(fill, { x: 0, y: 8.25, z: 10, power: 38, boom: -3.4 });
+      Object.assign(fill, { x: 0, y: 8.25, z: 10, power: 38 });
       model.yaw = 31;
       paper.color = "#363542";
       s.gear = [k, fill, r];
@@ -596,7 +593,7 @@ export function setup(key = "soft") {
       s.gear = [k, r];
       break;
     case "butterfly":
-      Object.assign(k, { x: 0, y: 8.5, z: 9, mod: "dish", power: 62, boom: 3.3 });
+      Object.assign(k, { x: 0, y: 8.5, z: 9, mod: "dish", power: 62 });
       Object.assign(r, { name: "Background light", x: 2.6, y: 2.6, z: 2.4, mod: "softbox", power: 34 });
       Object.assign(r, { track: false, yaw: -150, tilt: 24 });
       model.yaw = 0;

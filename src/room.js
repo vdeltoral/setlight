@@ -550,7 +550,7 @@ export class Room {
       if (!aimable(o)) continue;
       const extent = o.type === "camera" ? 0.59 : -dimensions(o).depth - 0.8;
       test(id, head.position, V(0, 0, extent).applyMatrix4(head.matrixWorld));
-      if (stand.visible)
+      if (stand?.visible)
         for (const rod of stand.userData.struts)
           test(id, V(0, -0.5, 0).applyMatrix4(rod.matrixWorld), V(0, 0.5, 0).applyMatrix4(rod.matrixWorld));
     }

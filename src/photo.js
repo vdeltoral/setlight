@@ -107,7 +107,7 @@ export class Photo {
   }
   options() {
     // The landing page renders two portraits with shared shader uniforms.
-    this.engine.setFigure(this.studio.eyes, this.studio.forward);
+    this.engine.setFigure(this.studio);
     return {
       env: this.lighting,
       headCenter: this.studio.head,

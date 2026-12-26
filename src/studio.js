@@ -4,7 +4,7 @@ import { LAYER as L, MAT, surface } from "./engine.js";
 import { at, axes, rotate, Y, V, dimensions, rad, temperature, energy, face, modelScale } from "./setup.js";
 import { walls, panes, back } from "./spaces.js";
 import { gridLimit } from "./emitters.js";
-import { POSES, figure, garments, hairVolume } from "./figure.js";
+import { POSES, figure, garments, hairVolume, eyePatches } from "./figure.js";
 const FX = [L.view, L.fixture],
   PROP = [L.view, L.caster],
   SET = [L.set],
@@ -151,6 +151,7 @@ function garment(m, o) {
 }
 function buildFigure(g, o) {
   const p = figure(o);
+  g.userData.eyePatches = eyePatches(p.parts[0]);
   const looks = [
     look(o.skin, { id: MAT.skin, rough: 0.49, spec: 0.031 }),
     look(o.suit, { id: MAT.suit, rough: 0.77, spec: 0.026, side: T.DoubleSide }),
@@ -305,8 +306,7 @@ function buildLight(g, l) {
   const m = dimensions(l),
     w = m.width / 2,
     h = m.height / 2;
-  const head = group(g),
-    stand = group(g);
+  const head = group(g);
   const n = m.sides,
     verts = [],
     shell = [],
@@ -352,9 +352,7 @@ function buildLight(g, l) {
   }
   for (let i = 0; i < 7; i++)
     cyl(head, 0.22, 0.22, 0.013, 0, 0, -m.depth - 0.52 - i * 0.026, 0x4b4e52, FX).rotation.x = Math.PI / 2;
-  tripod(stand, FX);
-  const arm = l.boom ? rod(stand, V(), V(-l.boom, 0, 0), 0.036, metal, FX) : null;
-  g.userData = { head, stand, panel, arm };
+  g.userData = { head, panel };
 }
 function buildProp(g, o) {
   const front = finishes[o.finish],
@@ -394,7 +392,7 @@ function dispose(g) {
   g.removeFromParent();
 }
 const signature = (o) => {
-  if (o.type === "light") return [o.mod, o.size, o.boom, !!o.grid].join();
+  if (o.type === "light") return [o.mod, o.size, !!o.grid].join();
   if (o.type === "camera") return "body";
   if (o.type === "model")
     return [o.pose, o.skin, o.suit, o.hair, o.face, o.build, o.hairstyle, o.outfit].join();
@@ -492,14 +490,8 @@ export class Studio {
           stand.position.set(o.x, 0, o.z);
           stand.userData.height(o.y - 0.19, Math.min(1.18, o.y * 0.26));
         } else {
-          const dir = axes(o).forward;
-          stand.position.copy(head.position).addScaledVector(dir, -dimensions(o).depth - 0.39);
-          const h = stand.position.y;
-          stand.position.x += o.boom;
-          stand.position.y = 0;
-          stand.userData.height(h, Math.min(1.15, h * 0.52));
-          if (g.userData.arm) g.userData.arm.position.y = h;
-          const power = energy(o, s.camera),
+          const dir = axes(o).forward,
+            power = energy(o, s.camera),
             t = temperature(o.kelvin),
             color = new T.Color(t.x, t.y, t.z).multiply(new T.Color(o.gel));
           const mat = panel.userData.room;
@@ -536,10 +528,14 @@ export class Studio {
       }
     this.scene.updateMatrixWorld();
     const p = POSES[s.model.pose],
-      world = this.parts.get("model").matrixWorld;
+      model = this.parts.get("model"),
+      world = model.matrixWorld;
     this.face = face(s);
     this.eyes = p.eyes.map((v) => v.clone().applyMatrix4(world));
     this.forward = p.forward.clone().transformDirection(world);
+    this.skin = new T.Color(s.model.skin);
+    this.patchPos = model.userData.eyePatches.map(({ p }) => p.clone().applyMatrix4(world));
+    this.patchNor = model.userData.eyePatches.map(({ n }) => n.clone().transformDirection(world));
     this.head = p.head.clone().applyMatrix4(world);
   }
   emitters(sources) {

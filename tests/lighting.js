@@ -1,7 +1,7 @@
 import { Color, Mesh, PlaneGeometry } from "three";
 import { Studio } from "../src/studio.js";
 import { Photo } from "../src/photo.js";
-import { surface } from "../src/engine.js";
+import { MAT, surface } from "../src/engine.js";
 import { setup, face, at, metre, constrain, passive, aimAt, V } from "../src/setup.js";
 import { setFullReading } from "../src/emitters.js";
 import { loadFigure } from "../src/figure.js";
@@ -92,6 +92,44 @@ window.checkLight = async () => {
       peak = Math.max(peak, blocked[i], blocked[i + 1], blocked[i + 2]);
       glint = Math.max(glint, lit[i + 1] - matte[i + 1]);
     }
+  // A softbox pointing straight down shades the eyes. The lit cheeks and
+  // nose should still separate the whites, irises and pupils in both eyes.
+  const overhead = setup();
+  overhead.gear.length = 1;
+  overhead.model.z = 5.67;
+  Object.assign(overhead.camera, { x: 0.05, y: 4.94, z: 10.45, offset: -0.32, frame: "" });
+  Object.assign(overhead.gear[0], { x: -0.23, y: 8.44, z: 5.62, tilt: -90, yaw: 65, track: false });
+  const eyes = () => {
+    ctx.drawImage(photo.canvas, 0, 0);
+    const rgb = ctx.getImageData(0, 0, w, h).data;
+    const position = new Float32Array(rgb.length),
+      albedo = new Float32Array(rgb.length);
+    photo.engine.renderer.readRenderTargetPixels(photo.view.g, 0, 0, w, h, position);
+    photo.engine.renderer.readRenderTargetPixels(photo.view.g, 0, 0, w, h, albedo, undefined, 2);
+    const samples = [
+      [[], [], []],
+      [[], [], []],
+    ];
+    for (let i = 0; i < position.length; i += 4) {
+      if (position[i + 3] !== MAT.eye) continue;
+      const x = (i / 4) % w,
+        y = h - 1 - Math.floor(i / 4 / w);
+      const part = albedo[i] < 0.01 ? 0 : albedo[i] > 0.36 ? 2 : 1;
+      samples[x < w / 2 ? 0 : 1][part].push(rgb[4 * (y * w + x) + 1]);
+    }
+    return samples.map((eye) =>
+      eye.map((values) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)]),
+    );
+  };
+  studio.set(constrain(overhead));
+  photo.set(overhead, true);
+  photo.glide();
+  const moving = eyes();
+  render(overhead, 8);
+  const finished = eyes();
+  overhead.gear[0].enabled = false;
+  render(overhead, 8);
+  const unlit = eyes();
   // A close octabox makes any change in the sampling pattern visible across
   // the face. Alternate fast and slow frames, including brief pauses in a drag.
   const close = setup();
@@ -129,5 +167,19 @@ window.checkLight = async () => {
     }
     motion[item.id] = worst;
   }
-  return { continuous, gridded, half, deep, flash, slow, peak, glint, motion, delta: delta / a.length };
+  return {
+    continuous,
+    gridded,
+    half,
+    deep,
+    flash,
+    slow,
+    peak,
+    glint,
+    moving,
+    finished,
+    unlit,
+    motion,
+    delta: delta / a.length,
+  };
 };
