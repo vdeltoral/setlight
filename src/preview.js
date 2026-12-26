@@ -15,7 +15,9 @@ const lights = all("[data-light]"),
   sliders = all("input"),
   views = all("[data-view] button"),
   grid = $("[data-icon=grid]"),
-  link = $("#open-setup");
+  link = $("#open-setup"),
+  toast = document.querySelector(".toast"),
+  open = toast.querySelector("a");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const defaults = [-82, 120];
 
@@ -90,7 +92,8 @@ async function start() {
 
   let rendering = 0,
     revision = 0,
-    motion = 0;
+    motion = 0,
+    visible = true;
   const target = face(s);
   function render() {
     rendering = 0;
@@ -118,10 +121,10 @@ async function start() {
     const id = ++revision;
     try {
       const encoded = await encodeSetup(s);
-      if (id === revision) link.href = "/studio/#s=" + encoded;
+      if (id === revision) link.href = open.href = "/studio/#s=" + encoded;
     } catch {
       // Some WebGL browsers lack raw deflate streams for setup links.
-      link.href = "/studio/";
+      link.href = open.href = "/studio/";
       link.firstChild.textContent = "Open studio ";
     }
   }
@@ -191,6 +194,13 @@ async function start() {
     view.addEventListener("lostpointercapture", updateLink);
   }
 
+  // Offer the studio once, after a few seconds of use.
+  let used = 0;
+  const invite = () => (used ||= setTimeout(() => (toast.hidden = !visible), 4000));
+  root.addEventListener("pointerdown", invite);
+  root.addEventListener("input", invite);
+  toast.querySelector("button").addEventListener("click", () => (toast.hidden = true));
+
   // One short move demonstrates the relationship between the two views.
   const stop = () => {
     if (!motion) return;
@@ -212,8 +222,10 @@ async function start() {
     still.addEventListener("change", stop, { once: true });
   }
   const visibility = new IntersectionObserver(([entry]) => {
-    if (entry.isIntersecting) photo.start();
+    visible = entry.isIntersecting;
+    if (visible) photo.start();
     else {
+      toast.hidden = true;
       stop();
       photo.stop();
     }
@@ -231,6 +243,7 @@ async function start() {
 }
 
 function fallback() {
+  toast.remove();
   root.inert = false;
   root.classList.remove("live");
   root.classList.add("unavailable");

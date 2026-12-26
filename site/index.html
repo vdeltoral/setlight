@@ -50,7 +50,7 @@
           Setlight
         </a>
         <nav id="nav" aria-label="Page">
-          <a href="#spaces">My Studio</a>
+          <a href="#spaces">Your Studio</a>
           <a href="#models">Models</a>
           <a href="#presets">Presets</a>
           <a href="#camera">Camera</a>
@@ -168,7 +168,7 @@
                 </div>
               </div>
               <a href="/studio/#preset=warm" class="button" id="open-setup"
-                >Edit in studio
+                >Open in studio
                 <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
                   <path id="arrow" d="M5 19 19 5M6 5h13v13" />
                 </svg>
@@ -180,7 +180,7 @@
 
       <section class="wrap section spaces" id="spaces">
         <div class="copy">
-          <h2>My Studio</h2>
+          <h2>Your Studio</h2>
           <p>
             Set the room dimensions and wall colors. Add a window for daylight or a closed door. Save the room
             to use with any lighting setup.
@@ -504,7 +504,7 @@
             height="800"
             loading="lazy"
             alt="The portrait at f/16, with the lights behind the model sharp"
-            hidden
+            class="off"
           />
         </div>
         <div class="copy">
@@ -663,5 +663,12 @@
       <a href="https://github.com/vdeltoral/setlight">GitHub</a>
       <a href="/licenses.txt">Licenses</a>
     </footer>
+    <div class="toast" role="status" hidden>
+      Want the full experience?
+      <a class="button primary" href="/studio/">Open in studio</a>
+      <button type="button" aria-label="Dismiss">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+      </button>
+    </div>
   </body>
 </html>

@@ -4,6 +4,7 @@ import { Photo } from "../src/photo.js";
 import { MAT, surface } from "../src/engine.js";
 import { setup, face, at, metre, constrain, passive, aimAt, V } from "../src/setup.js";
 import { setFullReading } from "../src/emitters.js";
+import { firstLight } from "../src/examples.js";
 import { loadFigure } from "../src/figure.js";
 
 // Measure camera pixels as well as the CPU meter. Render an 18% matte
@@ -174,7 +175,34 @@ window.checkLight = async () => {
     }
     motion[item.id] = worst;
   }
+  // The canvas need not have the shape of the sensor. The preview must still
+  // match the photograph, up to the edge of the frame. Leave out the shadow
+  // inside the arm, which the preview only estimates.
+  photo.resize(288, 180);
+  const wide = firstLight({ gap: 10 });
+  canvas.width = 288;
+  canvas.height = 180;
+  const columns = () => {
+    ctx.drawImage(photo.canvas, 0, 0);
+    const rgb = ctx.getImageData(0, 0, 288, 180).data;
+    return Array.from({ length: 288 }, (_, x) =>
+      Array.from({ length: 116 }, (_, y) => rgb[4 * (y * 288 + x) + 1]),
+    );
+  };
+  studio.set(wide);
+  photo.set(wide, true);
+  while (photo.engine.busy) photo.render(8);
+  const finish = columns();
+  photo.set(wide, true);
+  while (photo.view.primed < 128) photo.prime();
+  photo.view.keep = 0;
+  photo.repaint();
+  const quick = columns();
+  const edge = Math.max(
+    ...quick.map((column, x) => column.reduce((sum, v, y) => sum + Math.abs(v - finish[x][y]), 0) / 116),
+  );
   return {
+    edge,
     continuous,
     gridded,
     half,

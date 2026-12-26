@@ -747,6 +747,12 @@ const sections = {
     await btn("Rim light power");
     assert.equal(await el("[data-light=rim] span").textContent(), "Off");
     await btn("Reset lighting");
+    const toast = el(".toast");
+    await toast.waitFor();
+    await ready();
+    assert.equal(await toast.locator("a").getAttribute("href"), await el("#open-setup").getAttribute("href"));
+    await btn("Dismiss");
+    assert.ok(await toast.isHidden());
     assert.equal(await el("#angle").inputValue(), "-82");
     assert.equal(await el("#power").inputValue(), "85");
 
@@ -774,8 +780,14 @@ const sections = {
     await btn("Next presets");
     await el('button[aria-label="Previous presets"]:enabled').waitFor();
     await btn("Previous presets");
+    // The other picture is ready before the switch, which never leaves a gap.
+    await el("[data-lens]").scrollIntoViewIfNeeded();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("[data-lens] img")].every((img) => img.complete && img.naturalWidth),
+    );
     await btn("f/16");
-    assert.ok(await el("[data-lens] img:last-child").isVisible());
+    await el("[data-lens] img:last-child").waitFor();
+    assert.equal(await el("[data-lens] img:visible").count(), 1);
     await el("[data-wipe] input").press("End");
     assert.equal(await el("[data-wipe]").evaluate((n) => n.style.getPropertyValue("--at")), "100%");
     await el("#light").scrollIntoViewIfNeeded();
@@ -935,6 +947,7 @@ const sections = {
       results.unlit.flat().every((v) => v === 0),
       "Eyes glow with the light off",
     );
+    assert.ok(results.edge < 6, "The preview differs from the photograph by " + results.edge);
     assert.ok(results.delta < 0.1, "Batch size or drag history changed the finished image");
     for (const [item, delta] of Object.entries(results.motion))
       assert.ok(delta < 3, `Moving the ${item} changed the face by ${delta.toFixed(1)} levels in one step`);

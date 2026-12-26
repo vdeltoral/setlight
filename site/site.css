@@ -744,9 +744,17 @@ input[type="range"]::-moz-range-thumb {
 .c6 {
   background: #ed2924;
 }
+.lens {
+  display: grid;
+}
 .lens img {
+  grid-area: 1 / 1;
   width: 100%;
   border-radius: 12px;
+}
+/* It keeps its place, so the browser loads it along with the other one. */
+.lens .off {
+  visibility: hidden;
 }
 .copy .segment {
   margin-top: 25px;
@@ -917,6 +925,37 @@ footer {
 }
 footer .brand {
   font-size: 1.14rem;
+}
+.toast {
+  position: fixed;
+  z-index: 20;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 8px 8px 18px;
+  border-radius: 12px;
+  background: #2b2d31;
+  box-shadow: 0 10px 38px #0009;
+  font-size: 0.94rem;
+  font-weight: 540;
+  animation: rise 0.18s ease-out;
+}
+.toast button {
+  flex: none;
+  width: 40px;
+  margin-left: -6px;
+  padding: 0;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
 }
 .missing {
   display: grid;

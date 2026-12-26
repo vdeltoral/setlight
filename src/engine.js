@@ -1123,6 +1123,9 @@ export class Engine {
       { env } = options,
       c = view.camera,
       centre = c.position.clone();
+    // The photograph fills the canvas, whose shape can differ from the sensor.
+    c.aspect = view.w / view.h;
+    c.updateProjectionMatrix();
     const g = (view.glide ||= previewTargets(view));
     const blank = (t) => {
       r.setRenderTarget(t);

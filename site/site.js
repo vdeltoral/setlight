@@ -59,10 +59,15 @@ for (const wipe of document.querySelectorAll("[data-wipe]")) {
 }
 const lens = document.querySelectorAll("[data-lens] img"),
   stops = document.querySelectorAll("[data-aperture] button");
+let stop = 0;
 stops.forEach((button, i) =>
-  button.addEventListener("click", () => {
+  button.addEventListener("click", async () => {
+    stop = i;
     stops.forEach((b, j) => b.setAttribute("aria-pressed", i === j));
-    lens.forEach((img, j) => (img.hidden = i !== j));
+    // Keep the other picture up until this one can be drawn.
+    lens[i].loading = "eager";
+    await lens[i].decode().catch(() => {});
+    if (stop === i) lens.forEach((img, j) => img.classList.toggle("off", i !== j));
   }),
 );
 
