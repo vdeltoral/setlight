@@ -36,7 +36,6 @@ export class Photo {
     this.engine.views = [this.view];
     this.step = 2;
     this.effort = 0.8;
-    this.level = 4;
   }
   resize(width, height) {
     const w = Math.max(2, Math.round(width)),
@@ -47,37 +46,35 @@ export class Photo {
     this.engine.renderer.setSize(w, h, false);
   }
   set(s, preview = false) {
-    this.changedAt = performance.now();
+    this.pending = true;
     const e = this.engine;
     // Reuse illumination for a continuous edit, but never across a change of
     // setup, subject, modifier, power switch or output destination.
     const { visible, color, ...paper } = s.paper;
+    const { x, y, z, ...subject } = s.model;
+    const c = s.camera;
     const key =
       preview &&
       JSON.stringify([
         s.preset,
-        s.model,
+        subject,
         visible,
         color,
         s.room,
         s.gear.map((o) => [o.id, o.type, o.mod, o.grid, o.enabled, o.finish]),
       ]);
-    const lens = JSON.stringify(s.camera);
+    const lens = JSON.stringify([c.sensor, c.landscape, c.lens, c.focus, c.f, c.shutter, c.iso, c.ev, c.wb]);
     if (preview && key === this.previewKey && this.view.w && this.lighting) {
-      // A pause ends the drag. The next one may use more points again.
-      if (this.view.count) this.level = 4;
-      e.hold(this.view, this.lighting);
-      // The carry belongs to the framing it came from.
+      // Position changes can be reprojected. Changes to the optics cannot.
       if (lens !== this.lensKey) this.view.keep = 0;
+      else e.hold(this.view, this.lighting);
     } else {
       this.view.clearPreview();
-      this.level = 4;
     }
     this.lensKey = lens;
     this.view.primed = 0;
     this.previewKey = key;
-    const c = s.camera,
-      { fov, aspect } = optics(c),
+    const { fov, aspect } = optics(c),
       cam = this.camera;
     cam.fov = fov;
     cam.aspect = aspect;
@@ -86,7 +83,11 @@ export class Photo {
     cam.lookAt(at(c).add(axes(c).forward));
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    this.lighting = illuminate(s);
+    // Moving the camera leaves the paths between lights and surfaces intact.
+    const lightKey = preview && JSON.stringify([key, x, y, z, paper, s.gear, lens]);
+    if (!preview || lightKey !== this.lightKey || this.lastCamera !== c) this.lighting = illuminate(s);
+    this.lightKey = lightKey;
+    this.lastCamera = c;
     this.studio.emitters(this.lighting.sources);
     this.lighting.mono = c.mono;
     // Skip the lens when its blur stays under a pixel across the whole set.
@@ -123,14 +124,11 @@ export class Photo {
   glide(elapsed = 16) {
     const { view, engine } = this;
     view.keep *= Math.exp(-elapsed / 110);
-    // Share the effort between the lights. The first frame has no bounced
-    // light from earlier ones to build on.
+    if (view.keep < 0.005) view.keep = 0;
+    // Only bounced light is averaged over time. Varying the direct samples
+    // with frame rate moves the shadows, especially with a close softbox.
     const lights = Math.max(1, engine.sources.length);
-    // During one drag the number of points only goes down. Going back and forth
-    // would show as flicker.
-    this.level = Math.min(this.level, clamp(Math.round((this.effort * 4) / lights), 1, 4));
     engine.glideFrame(view, this.options(), {
-      points: 2 * this.level,
       bounces: view.gathered ? clamp(Math.round((this.effort * 3) / lights), 1, 3) : 6,
     });
     this.show(true);
@@ -157,11 +155,16 @@ export class Photo {
     }
   }
   start() {
-    // A resized canvas is blank. Fill it before the browser paints.
-    if (this.lighting && this.view.w && !this.view.count && this.drawn !== this.view.g) {
-      this.drawn = this.view.g;
-      if (this.previewKey) this.glide();
-      else this.render(2);
+    // The editor already coalesces input on animation frames. Present that
+    // position now, even if a slow frame took longer than the pause threshold.
+    if (this.lighting && this.view.w && !this.view.count && (this.pending || !this.view.lit)) {
+      this.pending = false;
+      if (this.previewKey) {
+        const now = performance.now(),
+          elapsed = now - this.changedAt;
+        this.changedAt = now;
+        this.glide(elapsed < 70 ? elapsed : 16);
+      } else this.render(2);
     }
     if (this.request) return;
     let last = 0,
@@ -173,7 +176,7 @@ export class Photo {
       const dt = last ? now - last : 16;
       if (engine.busy) {
         // Finish the photograph once the input pauses.
-        const moving = this.previewKey && (!view.lit || now - this.changedAt < 70);
+        const moving = this.previewKey && (this.dragging?.() || now - this.changedAt < 70);
         if (last && dt < 1000) {
           this.step = clamp(this.step + (dt < 19 ? 0.35 : dt > 32 ? -1 : 0), 1, 7);
           this.effort = clamp(this.effort + (dt < 19 ? 0.05 : dt > 32 ? -0.15 : 0), 0.25, 1);
@@ -185,8 +188,7 @@ export class Photo {
             if (!view.count) return this.start();
           }
         }
-        if (moving) this.glide(dt);
-        else {
+        if (!moving) {
           view.keep *= Math.exp(-dt / 110);
           this.render(Math.round(this.step));
         }
@@ -206,10 +208,8 @@ export class Photo {
     // Draw it every time. An edit may come at any moment, and the difference is
     // measured from the last frame drawn. The direct light stays the same.
     this.engine.glideFrame(view, this.options(), {
-      points: 8,
       bounces: 8,
       relight: !view.primed,
-      fine: true,
     });
     view.primed += 8;
   }

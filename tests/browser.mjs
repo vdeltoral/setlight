@@ -247,6 +247,23 @@ async function outline(name, knob, dx, dy) {
   return worst;
 }
 async function lightingMotion() {
+  // Holding the camera still mid-drag must not switch back to the photograph.
+  await select("camera");
+  await stable();
+  const grip = await el("#room .hub").boundingBox();
+  const x = grip.x + grip.width / 2,
+    y = grip.y + grip.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 12, y + 2);
+  await redraw();
+  const progress = () => el("#progress").getAttribute("aria-valuenow");
+  assert.equal(await progress(), "0");
+  await page.waitForTimeout(180);
+  assert.equal(await progress(), "0");
+  await page.mouse.move(x + 22, y + 4);
+  await page.mouse.up();
+  await stable();
   await click("[data-key=clamshell]");
   await select("disc");
   await stable();
@@ -919,6 +936,8 @@ const sections = {
     assert.ok(results.glint > 30, "Missing catchlight with an unobstructed softbox");
     assert.ok(results.peak < 5, "A catchlight survives the flag");
     assert.ok(results.delta < 0.1, "Batch size or drag history changed the finished image");
+    for (const [item, delta] of Object.entries(results.motion))
+      assert.ok(delta < 3, `Moving the ${item} changed the face by ${delta.toFixed(1)} levels in one step`);
   },
   async exposure() {
     const first = await pixels();

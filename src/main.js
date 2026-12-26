@@ -988,6 +988,7 @@ try {
   studio.set(state());
   photo = new Photo($("#photo"), studio, progress);
   room = new Room($("#room"), studio, api);
+  photo.dragging = () => room.drag?.moved;
   api.tools = new StudioTools(api, room);
   inspector = new Inspector(api);
   installMenus(api, room, inspector, {

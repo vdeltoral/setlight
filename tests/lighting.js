@@ -2,7 +2,7 @@ import { Color, Mesh, PlaneGeometry } from "three";
 import { Studio } from "../src/studio.js";
 import { Photo } from "../src/photo.js";
 import { surface } from "../src/engine.js";
-import { setup, face, at, metre, constrain, passive } from "../src/setup.js";
+import { setup, face, at, metre, constrain, passive, aimAt, V } from "../src/setup.js";
 import { setFullReading } from "../src/emitters.js";
 import { loadFigure } from "../src/figure.js";
 
@@ -92,5 +92,42 @@ window.checkLight = async () => {
       peak = Math.max(peak, blocked[i], blocked[i + 1], blocked[i + 2]);
       glint = Math.max(glint, lit[i + 1] - matte[i + 1]);
     }
-  return { continuous, gridded, half, deep, flash, slow, peak, glint, delta: delta / a.length };
+  // A close octabox makes any change in the sampling pattern visible across
+  // the face. Alternate fast and slow frames, including brief pauses in a drag.
+  const close = setup();
+  close.gear.length = 1;
+  Object.assign(close.model, { x: 0.05, z: 5.67 });
+  Object.assign(close.camera, { x: 0.01, z: 10.23, frame: "" });
+  Object.assign(close.gear[0], { x: -1.58, y: 6.24, z: 6.22 });
+  aimAt(close.gear[0], V(0.26, 6.37, 6.21));
+  const preview = (effort) => {
+    studio.set(constrain(close));
+    photo.set(close, true);
+    photo.effort = effort;
+    photo.glide(effort < 0.5 ? 50 : 16);
+  };
+  const cheek = () => {
+    ctx.drawImage(photo.canvas, 0, 0);
+    return ctx.getImageData(76, 48, 36, 74).data;
+  };
+  preview(1);
+  const motion = {};
+  for (const item of [close.camera, close.model, close.gear[0]]) {
+    while (photo.engine.busy) photo.render(8);
+    photo.prime();
+    let previous = cheek(),
+      worst = 0;
+    for (const [i, effort] of [1, 0.75, 0.5, 0.25, 0.25, 1, 0.25].entries()) {
+      item.x += 0.01;
+      preview(effort);
+      const current = cheek();
+      let change = 0;
+      for (let k = 1; k < current.length; k += 4) change += Math.abs(current[k] - previous[k]);
+      worst = Math.max(worst, (4 * change) / current.length);
+      previous = current;
+      if (i === 4) photo.render(2);
+    }
+    motion[item.id] = worst;
+  }
+  return { continuous, gridded, half, deep, flash, slow, peak, glint, motion, delta: delta / a.length };
 };
