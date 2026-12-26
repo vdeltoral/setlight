@@ -11,11 +11,11 @@ import {
   meterAperture,
   metre,
   rad,
-  temperature,
   V,
   Y,
 } from "./setup.js";
-import { panes, sides } from "./spaces.js";
+import { panes, sides, back } from "./spaces.js";
+import { weather, sunlit, sunAxes, roomSphere, SUN_RADIUS } from "./weather.js";
 
 const { smoothstep } = MathUtils;
 const PI = Math.PI,
@@ -26,7 +26,8 @@ export const PASSES = 128;
 export const LIFT = 0.085,
   SKIN_LIFT = 0.03;
 const RINGS = 32;
-const luma = V(0.2126, 0.7152, 0.0722);
+const luma = V(0.2126, 0.7152, 0.0722),
+  WHITE = V(1, 1, 1);
 
 // Relative brightness across the front of a modifier. The diffuser of a
 // softbox is hottest over the tube, and a dish hides its tube behind a plate.
@@ -36,13 +37,9 @@ function brightness([fall, core, radius, plate], x, y) {
   if (d < plate * plate) return 0.1;
   return 1 - fall * Math.min(d, 1) + core * Math.exp(-d / (radius * radius));
 }
-// Light from the upper half of a window comes from the sky, which is
-// brightest overhead (CIE overcast). Light travelling up left the ground.
-// The scale keeps the total through the glass the same as a uniform window.
-const skyward = (rise) => {
-  const sky = smoothstep(-rise, -0.06, 0.06);
-  return (0.35 * (1 - sky) + (1 + 2 * Math.max(0, -rise)) * sky) / 1.1;
-};
+// Light travelling down through a window left the sky, whose brightness
+// changes with height. Light travelling up left the ground.
+const outlook = (ground, rise) => ground.clone().lerp(WHITE, smoothstep(-rise, -0.06, 0.06));
 // Both the incident meter and the photograph integrate these same points.
 export const sampleSource = (s, i) =>
   s.sample(i, (i * 0.7548776662466927 + 0.31) % 1, (i * 0.5698402909980532 + 0.17) % 1);
@@ -96,6 +93,7 @@ function cookie(g, x, y) {
   return edge(Math.hypot(x, y) - 0.15, 0.003);
 }
 export const emissionGLSL = `
+  uniform float gradient; uniform vec3 ground;
   float edge(float d, float w){ return 1. - smoothstep(-w, w, d); }
   float cookie(int g, vec2 p){
     if(g == 1) return edge(abs(p.y) - .011, .003) * edge(abs(p.x) - .16, .004);
@@ -116,25 +114,30 @@ export const emissionGLSL = `
   float distribution(float cosine, float rise, vec2 cone, int kind){
     float skirt = smoothstep(cone.x, cone.y, cosine);
     if(kind == 1) return skirt;
-    if(kind == 2) skirt *= mix(.35, 1.+2.*max(0.,-rise), smoothstep(-.06,.06,-rise))/1.1;
+    if(kind == 2) skirt *= 1.+gradient*max(0.,-rise);
     return cosine * skirt;
+  }
+  vec3 outlook(float rise, int kind){
+    return kind == 2 ? mix(ground, vec3(1.), smoothstep(-.06,.06,-rise)) : vec3(1.);
   }`;
 
 export const minDistanceSq = 0.0001;
 function flux(p, from = this.position, weight = 1) {
   const dir = p.clone().sub(from),
     d2 = dir.lengthSq(),
-    angle = dir.normalize().dot(this.forward);
+    angle = dir.normalize().dot(this.forward),
+    rise = dir.y;
   let k = smoothstep(angle, ...this.cone);
   if (this.kind !== 1) k *= angle;
-  if (this.kind === 2) k *= skyward(dir.y);
+  if (this.kind === 2) k *= 1 + this.gradient * Math.max(0, -dir.y);
   if (this.grid && k > 0) k *= louver(dir.dot(this.right) / angle, dir.dot(this.up) / angle, this.grid);
   if (this.gobo && k > 0) {
     const offset = from.clone().sub(this.position).divideScalar(this.focus);
     const uv = dir.divideScalar(angle).add(offset).multiplyScalar(this.goboScale);
     k *= cookie(this.gobo, uv.dot(this.right), uv.dot(this.up));
   }
-  return this.intensity.clone().multiplyScalar((weight * k) / Math.max(minDistanceSq, d2));
+  const light = this.intensity.clone().multiplyScalar((weight * k) / Math.max(minDistanceSq, d2));
+  return this.kind === 2 ? light.multiply(outlook(this.ground, rise)) : light;
 }
 
 export function source(l, s) {
@@ -257,16 +260,26 @@ export function setFullReading(l, value) {
   l.output = fullOutput(rated) * (l.mode === "led" ? ratio : ratio * ratio);
 }
 
+// "Daylight" is the share that the glass, shades and film let through.
+const windowLevel = (s) => s.room.daylight / 100 / lightUnit / s.camera.shutter;
+// The sun in the frame is far beyond white. Cap it to protect the sum.
+const disc = (sun, level) => {
+  const glow = sun.clone().multiplyScalar(level / (PI * SUN_RADIUS ** 2));
+  return glow.multiplyScalar(Math.min(1, 4000 / Math.max(glow.x, glow.y, glow.z)));
+};
 // A window bank has constant radiance. More glass increases the solid
 // angle at the subject without increasing the brightness of each pane.
-export function daylight(s, wall) {
+export function daylight(s, wall, sky = weather(s.room)) {
   const windows = panes(wall);
   const area = windows.reduce((n, h) => n + h.width * h.height, 0);
   if (!area || !s.room.daylight) return null;
+  const rows = new Set(windows.map((h) => h.y)).size;
   const { right, forward } = wall;
   const position = V();
   for (const h of windows) position.addScaledVector(h.position, (h.width * h.height) / area);
-  const glow = temperature(6700).multiplyScalar((0.012 * s.room.daylight * 125) / s.camera.shutter);
+  const level = windowLevel(s),
+    glow = sky.horizon.clone().multiplyScalar(level * (1 - sky.aureole * forward.dot(sky.direction)));
+  if (glow.dot(luma) * s.camera.shutter < 1e-3) return null;
   const intensity = glow.clone().multiplyScalar(area);
   return {
     wall: wall.side,
@@ -278,6 +291,11 @@ export function daylight(s, wall) {
     kind: 2,
     cone: [0.12, 0.2],
     spread: 168,
+    gradient: sky.gradient,
+    // The shape of the bank spreads the few points of a live preview along it.
+    extent: [area / windows[0].height / rows / 2, (windows[0].height * rows) / 2],
+    ground: sky.ground.clone().multiplyScalar(level).divide(glow),
+    sun: sky.beam > 0 && { direction: sky.direction, glow: disc(sky.sun, level) },
     area,
     glow,
     intensity,
@@ -296,6 +314,84 @@ export function daylight(s, wall) {
           };
         a -= size;
       }
+    },
+  };
+}
+
+// The sun is a disc so far away that its rays are parallel. Its light has the
+// same strength anywhere it gets through the glass.
+const FAR = 1000;
+export function sunlight(s, panels, sky = weather(s.room)) {
+  const walls = sunlit(panels, sky.direction).map((wall) => ({
+    wall,
+    glass: panes(wall),
+    cos: -wall.forward.dot(sky.direction),
+  }));
+  const banks = walls.filter(({ glass }) => glass.length);
+  const intensity = sky.sun.clone().multiplyScalar(windowLevel(s));
+  if (!banks.length || !(intensity.dot(luma) > 0)) return null;
+  const { center, radius } = roomSphere(s.room, back),
+    basis = sunAxes(sky.direction),
+    position = center.clone().addScaledVector(sky.direction, FAR),
+    size = FAR * Math.tan(SUN_RADIUS),
+    area = PI * size * size;
+  // Where the line from a point toward the sun leaves through the glass.
+  const entry = (p, from = position) => {
+    const dir = from.clone().sub(p).normalize();
+    for (const { wall, glass } of banks) {
+      const q = glass[0].position.clone().sub(p),
+        t = q.dot(wall.forward) / dir.dot(wall.forward);
+      if (!(t > 0)) continue;
+      const hit = p.clone().addScaledVector(dir, t),
+        x = hit.clone().sub(wall.center).dot(wall.right),
+        y = hit.y - wall.center.y;
+      if (glass.some((g) => Math.abs(g.x - x) < g.width / 2 && Math.abs(g.y - y) < g.height / 2)) return hit;
+    }
+    return null;
+  };
+  // Equal shares of the beam, from the glass into the room.
+  const shares = banks.flatMap(({ glass, wall, cos }) =>
+    glass.map((g) => ({ ...g, wall, beam: g.width * g.height * cos })),
+  );
+  const beam = shares.reduce((sum, g) => sum + g.beam, 0);
+  const enter = (u, v) => {
+    let a = u * beam;
+    const g = shares.find((g) => (a -= g.beam) <= 0) || shares.at(-1);
+    return g.position
+      .clone()
+      .addScaledVector(g.wall.right, (Math.min(0, a) / g.beam + 0.5) * g.width)
+      .addScaledVector(Y, (v - 0.5) * g.height);
+  };
+  return {
+    name: "Sun",
+    kind: 4,
+    position,
+    ...basis,
+    cone: [0, 0.1],
+    spread: 2 * deg(Math.asin((radius + 2 * size) / FAR)),
+    near: FAR - radius - size,
+    far: FAR + radius + size,
+    round: true,
+    area,
+    beam,
+    enter,
+    entry,
+    banks,
+    intensity,
+    glow: intensity.clone().divideScalar(area),
+    flux(p, from = position, weight = 1) {
+      return entry(p, from) ? intensity.clone().multiplyScalar(weight) : V();
+    },
+    sample(i, u, v) {
+      const r = size * Math.sqrt(u);
+      return {
+        position: position
+          .clone()
+          .addScaledVector(basis.right, r * Math.cos(tau * v))
+          .addScaledVector(basis.up, r * Math.sin(tau * v)),
+        weight: 1,
+        parallel: true,
+      };
     },
   };
 }

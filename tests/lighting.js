@@ -4,7 +4,8 @@ import { Photo } from "../src/photo.js";
 import { MAT, surface } from "../src/engine.js";
 import { setup, face, at, metre, constrain, passive, aimAt, V } from "../src/setup.js";
 import { setFullReading } from "../src/emitters.js";
-import { firstLight } from "../src/examples.js";
+import { firstLight, roomExample } from "../src/examples.js";
+import { weather } from "../src/weather.js";
 import { loadFigure } from "../src/figure.js";
 
 // Measure camera pixels as well as the CPU meter. Render an 18% matte
@@ -65,6 +66,37 @@ window.checkLight = async () => {
   const flash = centre();
   s.camera.shutter = 60;
   const slow = centre();
+  // Noon sun through the left windows, beside the glass. The card in the
+  // photograph must match the reading, and the frame must shade it.
+  const airy = roomExample("loft");
+  airy.gear = [];
+  Object.assign(airy.room, { time: 720, clouds: 0 });
+  Object.assign(airy.model, { x: -12, z: 4 });
+  const { direction, kelvin } = weather(airy.room);
+  const sunlit = () => {
+    const spot = face(constrain(airy));
+    card.position.copy(spot);
+    card.lookAt(spot.clone().add(direction));
+    const eye = spot.clone().addScaledVector(direction, 2);
+    Object.assign(airy.camera, { x: eye.x, y: eye.y, z: eye.z, frame: "", wb: kelvin });
+    aimAt(airy.camera, spot);
+    studio.set(airy);
+    studio.parts.get("model").visible = false;
+    photo.set(airy);
+    const { sources } = photo.lighting,
+      sun = sources.findIndex((l) => l.name === "Sun"),
+      { aperture } = photo.lighting.readings()[sun];
+    if (aperture) airy.camera.f = aperture;
+    photo.set(airy);
+    photo.lighting.sources.splice(0, sun);
+    for (const paths of photo.lighting.sources[0].bounces) paths.length = 0;
+    while (photo.engine.busy) photo.render(8);
+    ctx.drawImage(photo.canvas, 0, 0);
+    return Array.from(ctx.getImageData(w / 2, h / 2, 1, 1).data.slice(0, 3));
+  };
+  const sun = sunlit();
+  airy.model.z += 3 - face(airy).z;
+  const post = sunlit();
   studio.scene.remove(card);
 
   const portrait = setup();
@@ -204,6 +236,8 @@ window.checkLight = async () => {
   return {
     edge,
     continuous,
+    sun,
+    post,
     gridded,
     half,
     deep,

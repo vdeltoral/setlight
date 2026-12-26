@@ -1163,7 +1163,8 @@ aside {
 .number:hover {
   border-color: #666972;
 }
-.number.photometric input {
+.number.photometric input,
+.number.worded input {
   width: 64px;
 }
 .coordinates {

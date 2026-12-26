@@ -14,7 +14,8 @@ import {
   error,
   toast,
 } from "./ui.js";
-import { spaces, space, paints, sides, openings, bounds, levels } from "./spaces.js";
+import { spaces, space, paints, sides, openings, bounds, levels, directions, hasWindows } from "./spaces.js";
+import { clock, parseClock } from "./weather.js";
 import { setup } from "./setup.js";
 import { loadSetup } from "./files.js";
 
@@ -189,17 +190,44 @@ export function studioControls(panel, reset) {
           )
         : null,
     );
-    block(
-      ui.slider(
-        "Daylight",
-        0,
-        100,
-        1,
-        "%",
-        () => room.daylight,
-        (v) => (room.daylight = v),
-      ),
-    );
+    if (hasWindows(room))
+      block(
+        ui.slider(
+          "Time of day",
+          ...bounds.time,
+          15,
+          "",
+          () => room.time,
+          (v) => (room.time = v),
+          "",
+          720,
+          { show: clock, parse: parseClock },
+        ),
+        ui.slider(
+          "Cloud cover",
+          ...bounds.clouds,
+          1,
+          "%",
+          () => room.clouds,
+          (v) => (room.clouds = v),
+          "",
+          100,
+        ),
+        ui.row(
+          "Back wall faces",
+          picker("Back wall faces", directions, room.facing, (v) => api.edit(() => (room.facing = +v))),
+        ),
+        ui.slider(
+          "Daylight",
+          ...bounds.daylight,
+          1,
+          "%",
+          () => room.daylight,
+          (v) => (room.daylight = v),
+          "",
+          65,
+        ),
+      );
     ui.refresh();
   } else {
     const options = node("div", "studio-options");

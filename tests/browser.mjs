@@ -856,6 +856,19 @@ const sections = {
     const unlit = await pixels();
     assert.ok(lit[0] > unlit[0] + 8);
     await number("Daylight", 60);
+    const overcast = await pixels();
+    await number("Time of day", "4:45 pm");
+    assert.equal(await role("spinbutton", "Time of day").inputValue(), "4:45 PM");
+    await number("Time of day", "later");
+    assert.equal(await role("spinbutton", "Time of day").inputValue(), "4:45 PM");
+    await number("Cloud cover", 0);
+    await choose("Back wall faces", "Southwest");
+    const { time, clouds, facing } = (await read()).room;
+    assert.deepEqual({ time, clouds, facing }, { time: 1005, clouds: 0, facing: 225 });
+    assert.ok((await pixels())[0] !== overcast[0]);
+    await role("slider", "Time of day").press("ArrowRight");
+    assert.equal(await role("spinbutton", "Time of day").inputValue(), "5:00 PM");
+    assert.equal((await read()).room.time, 1020);
     await number("Room length", 34);
     await number("Room width", 24);
     await number("Room height", 14);
@@ -876,12 +889,14 @@ const sections = {
     await page.getByLabel("Studio name").fill("My loft");
     await page.locator("#dialog form button").click();
     await choose("Studio preset", "Blackout studio");
+    assert.equal(await role("slider", "Time of day").count(), 0);
     await page.reload();
     await el("body.ready").waitFor();
     await btn("My Studio");
     await btn("My loft");
     const restored = await read();
     assert.equal(restored.room.length, 34);
+    assert.equal(restored.room.time, 1020);
     assert.equal(restored.room.width, 24);
     assert.equal(restored.room.height, 14);
     assert.equal(restored.room.walls.left.paint, "beige");
@@ -938,10 +953,11 @@ const sections = {
     await page.addScriptTag({ content: outputFiles[0].text });
     const results = await page.evaluate(() => window.checkLight());
     console.log("Grey card, blocked catchlights and sample order", results);
-    for (const key of ["continuous", "gridded", "flash", "slow"])
+    for (const key of ["continuous", "gridded", "flash", "slow", "sun"])
       for (const code of results[key]) assert.ok(Math.abs(code - 118) <= 2, key + " grey card " + code);
     for (const code of results.half) assert.ok(Math.abs(code - 81) <= 3, "One stop down " + code);
     for (const code of results.deep) assert.ok(Math.abs(code - 19) <= 3, "Four stops down " + code);
+    assert.ok(Math.max(...results.post) < 3, "The sun shines through a window frame");
     assert.ok(results.glint > 30, "Missing catchlight with an unobstructed softbox");
     assert.ok(results.ghost < 5, "A catchlight survives the flag");
     assert.ok(results.peak < 10, "The key light leaks past the flag");

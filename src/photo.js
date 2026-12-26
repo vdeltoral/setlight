@@ -53,6 +53,8 @@ export class Photo {
     const { visible, color, ...paper } = s.paper;
     const { x, y, z, ...subject } = s.model;
     const c = s.camera;
+    // The weather changes as smoothly as the power of a light.
+    const { time, clouds, daylight, ...room } = s.room || {};
     const key =
       preview &&
       JSON.stringify([
@@ -60,7 +62,8 @@ export class Photo {
         subject,
         visible,
         color,
-        s.room,
+        s.room && room,
+        !daylight,
         s.gear.map((o) => [o.id, o.type, o.mod, o.grid, o.enabled, o.finish]),
       ]);
     const lens = JSON.stringify([c.sensor, c.landscape, c.lens, c.focus, c.f, c.shutter, c.iso, c.ev, c.wb]);
@@ -84,7 +87,7 @@ export class Photo {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     // Moving the camera leaves the paths between lights and surfaces intact.
-    const lightKey = preview && JSON.stringify([key, x, y, z, paper, s.gear, lens]);
+    const lightKey = preview && JSON.stringify([key, x, y, z, paper, s.gear, s.room, lens]);
     if (!preview || lightKey !== this.lightKey || this.lastCamera !== c) this.lighting = illuminate(s);
     this.lightKey = lightKey;
     this.lastCamera = c;

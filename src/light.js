@@ -15,9 +15,19 @@ import {
   rad,
 } from "./setup.js";
 import { walls, back } from "./spaces.js";
+import { weather } from "./weather.js";
 import { finishes } from "./studio.js";
 import { patches } from "./figure.js";
-import { PASSES, LIFT, SKIN_LIFT, source, daylight, sampleSource, directSignal } from "./emitters.js";
+import {
+  PASSES,
+  LIFT,
+  SKIN_LIFT,
+  source,
+  daylight,
+  sunlight,
+  sampleSource,
+  directSignal,
+} from "./emitters.js";
 const PI = Math.PI;
 const luma = V(0.2126, 0.7152, 0.0722);
 const tint = (hex) => {
@@ -96,12 +106,13 @@ function surfaces(s, panels) {
   }
   for (const wall of panels) {
     plane(wall.center, wall.forward, wall.right, wall.width, wall.height, wall.color);
-    out.at(-1).holes = wall.holes;
+    Object.assign(out.at(-1), { holes: wall.holes, shell: true });
   }
   if (s.room) {
     const { width, length, height } = s.room;
     plane(V(0, height, back + length / 2), V(0, -1, 0), V(1, 0, 0), width, length, 0xd5d5d5);
     plane(V(0, -0.012, back + length / 2), Y, V(1, 0, 0), width, length, 0x666770);
+    for (const b of out.slice(-2)) b.shell = true;
   } else {
     // The open set still has a grey floor beyond the edges of the sweep.
     plane(at(s.model).setY(-0.012), Y, V(1, 0, 0), 26, 26, 0x666770);
@@ -137,6 +148,11 @@ function blocked(planes, from, to, ignore) {
     dz = to.z - from.z;
   for (const b of planes) if (b !== ignore && crossing(b, from, dx, dy, dz) < 0.999) return true;
   return false;
+}
+// The sun stands outside. Its light starts at the glass it comes through.
+function shaded(planes, light, from, to, ignore) {
+  const start = light.entry ? light.entry(to, from) : from;
+  return !start || blocked(planes, start, to, ignore);
 }
 const glazed = (b, x, y) =>
   b.holes?.some(
@@ -294,6 +310,46 @@ function chain(start, power, planes, figure, pass, random) {
   }
   return out;
 }
+// A patch of sun covers little of a wall or floor. Follow the beam in from the
+// windows to find it, so that its reflection does not depend on a few hits.
+function sunbeams(light, planes, index, target, found) {
+  const count = 4 * PASSES,
+    dir = light.forward,
+    flux = light.beam / count;
+  for (let sample = 0; sample < count; sample++) {
+    const i = sample % PASSES,
+      j = ((i * 53 + 17) % PASSES) + sample - i;
+    const from = light.enter((j + 0.5) / count, (j * 0.618034 + 0.32) % 1);
+    let near = Infinity,
+      hit;
+    for (const b of planes) {
+      const t = crossing(b, from, dir.x, dir.y, dir.z);
+      if (t < near) [near, hit] = [t, b];
+    }
+    if (!hit?.shell) continue;
+    const pos = from.addScaledVector(dir, near),
+      local = pos.clone().sub(hit.center);
+    if (glazed(hit, local.dot(hit.r), local.dot(hit.u))) continue;
+    const n = hit.n,
+      power = light.intensity
+        .clone()
+        .multiply(hit.color)
+        .multiplyScalar(flux / PI),
+      p = pos.addScaledVector(n, LIFT),
+      strength = power.length();
+    found(i, {
+      p,
+      n,
+      normal: n,
+      power,
+      lobe: 1,
+      area: flux / Math.max(0.05, -dir.dot(n)),
+      strength,
+      score: strength / (4 + p.distanceToSquared(target)),
+      index,
+    });
+  }
+}
 // Choose paths in proportion to their score. The weight keeps the sum true.
 function choose(points, offset, count = 1, key = "score") {
   let total = 0;
@@ -342,10 +398,11 @@ function reflected(lights, planes, body, target) {
         .addScaledVector(b.r, x * b.w)
         .addScaledVector(b.u, y * b.h);
       for (const [index, light] of lights.entries()) {
+        if (light.beam && b.shell) continue;
         const { position: from, weight } = origins[index][i];
         const incident = pos.clone().sub(from).normalize();
         const k = -incident.dot(b.n);
-        if ((k <= 0 && !b.back) || blocked(planes, from, pos, b)) continue;
+        if ((k <= 0 && !b.back) || shaded(planes, light, from, pos, b)) continue;
         const normal = k < 0 ? b.n.clone().negate() : b.n;
         const power = light
           .flux(pos, from, weight)
@@ -378,6 +435,12 @@ function reflected(lights, planes, body, target) {
       }
     }
   }
+  for (const [index, light] of lights.entries())
+    if (light.beam)
+      sunbeams(light, planes, index, target, (i, path) => {
+        bins[i].push(path);
+        paths.push(path);
+      });
   // Skin and clothing light each other: the chest fills the chin, and
   // an arm picks up the colour of the shirt beside it.
   for (const [sample, { pos, n, color, area }] of body.entries()) {
@@ -385,7 +448,7 @@ function reflected(lights, planes, body, target) {
     for (const [index, light] of lights.entries()) {
       const { position: from, weight } = origins[index][i];
       const k = from.clone().sub(pos).normalize().dot(n);
-      if (k <= 0 || blocked(planes, from, pos)) continue;
+      if (k <= 0 || shaded(planes, light, from, pos)) continue;
       const power = light
         .flux(pos, from, weight)
         .multiply(color)
@@ -421,6 +484,7 @@ function reflected(lights, planes, body, target) {
           ...stop,
           area: stop.body ? Math.min(share, 0.8) : share,
           gate: first.p,
+          onBody: !!first.body,
           index: first.index,
           score:
             stop.power.length() / (stop.body ? 0.4 + reach(stop.p) : 4 + stop.p.distanceToSquared(target)),
@@ -444,6 +508,7 @@ function reflected(lights, planes, body, target) {
       lights[b.index].bounces[i].push({
         ...b,
         gate: b.gate || b.p,
+        onBody: b.gate ? b.onBody : !!b.body,
         power: b.power.clone().multiplyScalar(PASSES * b.scale),
         // One path speaks for the others that were passed over. Spread its
         // light over all of their surface, or it burns a spot into a corner.
@@ -479,9 +544,10 @@ export function illuminate(s) {
     .map((l) => source(l, s))
     .filter((l) => l.glow.lengthSq() > 0);
   const room = walls(s.room);
-  for (const wall of room) {
-    const l = daylight(s, wall);
-    if (l) sources.push(l);
+  if (s.room?.daylight) {
+    const sky = weather(s.room);
+    for (const l of [...room.map((wall) => daylight(s, wall, sky)), sunlight(s, room, sky)])
+      if (l) sources.push(l);
   }
   const { iso } = s.camera;
   const panels = surfaces(s, room),
@@ -494,7 +560,7 @@ export function illuminate(s) {
     exposure: exposure(s.camera),
     readings: () =>
       sources.map((light) => {
-        const signal = directSignal(light, target, (from, to) => blocked(panels, from, to));
+        const signal = directSignal(light, target, (from, to) => shaded(panels, light, from, to));
         return { name: light.name, signal, aperture: meterAperture(signal, iso) };
       }),
     incident: () => incident(sources, bounces, panels, target, at(s.camera).sub(target).normalize()),
@@ -508,7 +574,7 @@ function incident(sources, bounces, planes, target, view) {
   for (const light of sources) {
     for (let i = 0; i < PASSES; i++) {
       const { position: p, weight } = sampleSource(light, i);
-      if (blocked(planes, p, target)) continue;
+      if (shaded(planes, light, p, target)) continue;
       sum.addScaledVector(
         light.flux(target, p, weight),
         response(target.clone().sub(p).normalize()) / PASSES,

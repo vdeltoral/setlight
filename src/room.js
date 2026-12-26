@@ -243,6 +243,9 @@ export class Room {
       if (this.fixed && ["room", "top", "front", "side", "fit"].includes(this.fixed))
         this.angle(this.fixed, false);
     }
+    // Depth has a limited range. Spend it on the set, not on the way there.
+    this.camera.near = clamp(this.orbit.getDistance() * 0.01, 0.08, 5);
+    this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
     this.grid.visible = this.api.guides();
     if (this.gridWidth !== (room?.width ?? 100) || this.gridLength !== (room?.length ?? 100)) {

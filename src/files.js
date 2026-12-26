@@ -35,7 +35,8 @@ import {
   rad,
 } from "./setup.js";
 
-import { validateSpace, walls } from "./spaces.js";
+import { validateSpace, walls, hasWindows, directions } from "./spaces.js";
+import { clock } from "./weather.js";
 import { fullReading } from "./emitters.js";
 const limits = {
   x: [-140, 140],
@@ -254,13 +255,18 @@ export function sheet(s, photo) {
     for (const hole of panel.holes)
       stroke(ends(hole.position, panel.right, hole.width), hole.kind === "door" ? "#b97b41" : "#51afec", 9);
   }
-  if (s.room)
-    text(
-      [s.room.width, s.room.length, s.room.height].map((v) => +v.toFixed(2)).join(" × ") + " ft",
-      850,
-      150,
-      24,
-    );
+  if (s.room) {
+    const { width, length, height, time, clouds, facing, daylight } = s.room;
+    const facts = [[width, length, height].map((v) => +v.toFixed(2)).join(" × ") + " ft"];
+    if (hasWindows(s.room))
+      facts.push(
+        clock(time),
+        clouds + "% cloud cover",
+        daylight + "% daylight",
+        "Back wall faces " + directions[facing].toLowerCase(),
+      );
+    text(facts.join("    "), 850, 150, 24, 500, "#1d2025", 1010);
+  }
   if (paper.length) {
     stroke(paper, "#54565a", 10);
     text(

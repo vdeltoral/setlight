@@ -17,7 +17,11 @@ Open **My Studio** next to **Add**. **Open set** has no walls. Choose **Home stu
 1. Set width, length and ceiling height. The **ft** or **m** button below the studio switches units.
 2. Select a wall and its finish. The sections run from left to right when facing that wall from inside the room.
 3. Select a section. Choose a solid wall, small window, standard window, floor-to-ceiling window or closed door. Small and standard windows have three height settings. Reducing the number of sections removes sections from the right. Undo restores them.
-4. Adjust **Daylight** for the windows. Closed doors let no light through. The simulator treats windows as diffuse light sources under an overcast sky, so more light travels down from a window than up. It does not model direct sun or time of day.
+4. Set the weather in a room with windows:
+   - **Time of day** moves the sun. Type a time such as `4:30 pm` or `16:30`, or drag the slider.
+   - **Cloud cover** runs from a clear sky at 0% to a fully overcast sky at 100%. Clouds dim the sun and spread its light across the sky.
+   - **Back wall faces** turns the room. The sun shines in only through windows that face it.
+   - **Daylight** sets how much light the glass lets through. Lower it for shades or window film. Closed doors let no light through.
 5. Turn **Backdrop** on or off. Select it in the scene to move or rotate the paper, raise the roll or change its color.
 6. Use **Save** in My Studio to keep the room and backdrop. Pick a saved studio to use it with the lights already in the scene. The **Save** button at the top of the app downloads the whole setup.
 
@@ -119,6 +123,8 @@ Softboxes and umbrellas are brightest in the center. A beauty dish has a dark pl
 
 The photograph uses a tone curve similar to a camera's standard profile. An 18% gray card at the metered exposure stays at 18%. White clips about 3.6 stops above it, and shadows keep detail for about five stops below.
 
+Daylight follows an equinox at 40° north. The sun rises at 6 AM, sets at 6 PM and stands 50° high at noon. Published averages for solar height and cloud cover set the brightness of the sun and sky (Kasten and Czeplak, 1980). A low sun is dimmer and warmer. An overcast sky is brightest overhead, and a clear one is bluer. Real weather can differ by a stop or more, so meter on the day. Setlight does not model other seasons or latitudes, rain, or buildings and trees outside.
+
 Shutter time affects continuous light and daylight. The camera assumes it captures the whole flash. ISO, aperture and EV compensation affect all sources. Depth of field uses a thin lens.
 
-Rated output assumes 150 lm/W for continuous lights and 22.5 lm·s/Ws for strobes before modifier losses. The flat meter uses a calibration constant of 250. A reading at 1 m sets output at one point. Beam patterns, the brightness across a modifier, dimmer response, daylight, skin, hair, gels and reflected color remain estimates. Setlight does not model flash sync, lens transmission or spectral response. Check exposure and color on set with a meter and a test shot.
+Rated output assumes 150 lm/W for continuous lights and 22.5 lm·s/Ws for strobes before modifier losses. The flat meter uses a calibration constant of 250. A reading at 1 m sets output at one point. Beam patterns, the brightness across a modifier, dimmer response, skin, hair, gels and reflected color remain estimates. Setlight does not model flash sync, lens transmission or spectral response. Check exposure and color on set with a meter and a test shot.

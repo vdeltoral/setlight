@@ -22,7 +22,7 @@ Setlight needs WebGL 2 and hardware acceleration. The browser tests run in Chrom
 
 1. Choose **Soft portrait**. Press **B** to keep a reference image.
 2. Drag the key light to one side of the model. Watch the shadow under the nose. Move the divider across the portrait to compare the two versions.
-3. Open **My Studio** and choose **Airy Studio**. Turn off the lights to see daylight through the windows on the left and back walls.
+3. Open **My Studio** and choose **Airy Studio**. Turn off the lights to see daylight through the windows on the left and back walls. Set **Cloud cover** to 0% and **Time of day** to 5 PM for low sun behind the model.
 4. Select **Model**. Try a different face, body type or hairstyle. Compare the same setup with black and white clothing.
 5. Choose **Export → Setup sheet** for a floor plan, equipment positions and camera settings to take to the shoot.
 

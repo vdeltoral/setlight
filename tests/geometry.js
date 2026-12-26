@@ -607,6 +607,7 @@ test("Setups saved before focus and black and white still open", () => {
 
 import { firstLight, roomExample, modelExample } from "../src/examples.js";
 import { walls, space, spaces, panes } from "../src/spaces.js";
+import { weather, clock, parseClock } from "../src/weather.js";
 test("Daylight and the visible window share the clear glass area, excluding frames, bars and doors", () => {
   const s = roomExample("home");
   s.gear = [];
@@ -790,6 +791,88 @@ test("Daylight comes from windows, respects shutter time, and stops at closed do
   s.room.walls.left.slots.fill("wall");
   assert.equal(illuminate(s).sources.length, 0);
 });
+const sunny = (time, key = "loft") => {
+  const s = roomExample(key);
+  s.gear = [];
+  Object.assign(s.room, { time, clouds: 0 });
+  return s;
+};
+test("The sun rises in the east, stands in the south at noon and sets in the west", () => {
+  const { room } = sunny(720);
+  // The back wall (-z) faces west, so the left wall (-x) faces south.
+  const at = (time, facing = 270) => weather({ ...room, time, facing });
+  near(at(720).altitude, 50, 1e-6);
+  assert.ok(at(720).direction.x < -0.6 && Math.abs(at(720).direction.z) < 1e-9);
+  near(at(360).direction.z, 1, 1e-9);
+  near(at(1080).direction.z, -1, 1e-9);
+  // Turned to face south, the back wall gets the noon sun.
+  assert.ok(at(720, 180).direction.z < -0.6);
+  assert.ok(at(1065).kelvin < 3000 && at(720).kelvin > 5200);
+});
+test("Clouds move light from the sun to the sky, and night is dark", () => {
+  const at = (clouds, time = 720) => weather({ ...sunny(time).room, clouds });
+  assert.ok(at(0).beam > at(50).beam && at(50).beam > at(90).beam);
+  assert.equal(at(100).beam, 0);
+  near(at(100).sky, 20000, 300);
+  assert.ok(at(0).tint.z > at(100).tint.z);
+  assert.ok(at(0, 1080).sky < 500 && at(0, 1080).sky > 100);
+  assert.equal(illuminate(sunny(60)).sources.length, 0);
+});
+test("Rooms saved before the weather could change open under an overcast noon sky", () => {
+  const s = roomExample("loft"),
+    old = structuredClone(s);
+  for (const key of ["time", "clouds", "facing"]) delete old.room[key];
+  assert.deepEqual(loadSetup(JSON.stringify(old)), s);
+});
+test("Sunlight enters only through glass that faces the sun, at full strength anywhere in the beam", () => {
+  const s = sunny(1020),
+    sun = () => illuminate(s).sources.find((l) => l.name === "Sun"),
+    l = sun(),
+    { direction } = weather(s.room),
+    [back] = walls(s.room);
+  const pane = panes(back)[4].position;
+  const lit = (from, reach) => l.flux(from.clone().addScaledVector(direction, -reach)).length();
+  assert.ok(lit(pane, 2) > 0);
+  near(lit(pane, 2), lit(pane, 12));
+  // Behind the frame between two windows.
+  const { x, width } = back.holes[0];
+  assert.equal(lit(back.center.clone().setX(x + width / 2 + 0.05), 6), 0);
+  s.room.walls.back.slots.fill("door");
+  s.room.walls.left.slots.fill("wall");
+  assert.equal(sun(), undefined);
+  assert.ok(!illuminate(sunny(600, "home")).sources.some((l) => l.name === "Sun" && !l.beam));
+});
+test("Walls and floors return the whole sunbeam that lands on them", () => {
+  const s = sunny(780, "home");
+  s.model.x = 5;
+  s.model.z = 14;
+  constrain(s);
+  const { sources, bounces } = illuminate(s),
+    index = sources.findIndex((l) => l.name === "Sun"),
+    sun = sources[index],
+    first = bounces.filter((b) => b.index === index && !b.gate && !b.body);
+  const floor = V(0, 0, 0)
+    .setScalar(1)
+    .multiply(sun.intensity)
+    .multiplyScalar(sun.beam / Math.PI);
+  const albedo = first.reduce((sum, b) => sum + b.power.y, 0) / floor.y;
+  // The beam reaches the grey floor, which reflects about 16%.
+  assert.ok(first.every((b) => b.normal.y === 1));
+  near(albedo, 0.16, 0.03);
+});
+test("Times can be typed in the usual ways", () => {
+  for (const [text, minutes] of [
+    ["2:30 PM", 870],
+    ["2pm", 840],
+    ["14:30", 870],
+    ["7", 420],
+    ["12 am", 0],
+    ["12:05 p.m.", 725],
+  ])
+    assert.equal(parseClock(text), minutes, text);
+  for (const text of ["", "25:00", "13 pm", "9:75", "noon"]) assert.ok(Number.isNaN(parseClock(text)), text);
+  for (const m of [0, 725, 1439]) assert.equal(parseClock(clock(m)), m);
+});
 test("Wall paint and clothing change the reflected light", () => {
   const s = roomExample("white");
   const bounce = () => illuminate(s).bounces.reduce((v, b) => v.add(b.power), V());
@@ -807,6 +890,10 @@ test("Malformed rooms and appearance values are rejected", () => {
     (s) => (s.room.width = Infinity),
     (s) => (s.room.height = -1),
     (s) => (s.room.daylight = 101),
+    (s) => (s.room.time = 1440),
+    (s) => (s.room.clouds = "50"),
+    (s) => (s.room.facing = 10),
+    (s) => (s.room.facing = "toString"),
     (s) => (s.room.walls.right.slots.length = 23),
     (s) => (s.room.walls.left.paint = "toString"),
     (s) => (s.room.walls.right.slots[0] = "open"),

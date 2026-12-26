@@ -4,6 +4,7 @@
 // same points on the light and in the lens, so nothing shimmers. See glideFrame.
 // Successive passes average into true soft shadows and bounced light.
 import * as THREE from "three";
+import { GLASS, paneGrid } from "./spaces.js";
 import { emissionGLSL, minDistanceSq, sampleSource, spots, LIFT, SKIN_LIFT, PASSES } from "./emitters.js";
 export { PASSES };
 
@@ -11,7 +12,8 @@ export const LAYER = { view: 0, caster: 1, fixture: 2, fine: 3, coarse: 4, set: 
 export const MAT = { plain: 1, skin: 2, suit: 3, hair: 4, eye: 5, paper: 6, floor: 7 };
 const HEAD_MAP = 768,
   WIDE_MAP = 1280,
-  BOUNCE_MAP = 640;
+  BOUNCE_MAP = 640,
+  BAYS = 16;
 
 const quadVert = `out vec2 uv0; void main(){ uv0 = position.xy*.5+.5; gl_Position = vec4(position.xy,0.,1.); }`;
 
@@ -48,6 +50,10 @@ export function surface({
       bright: { value: new THREE.Vector4(0, 0, 1, 0) },
       level: { value: 1 },
       grid: { value: 0 },
+      gradient: { value: 0 },
+      ground: { value: new THREE.Vector3() },
+      sunDirection: { value: new THREE.Vector3() },
+      sunGlow: { value: new THREE.Vector3() },
       extent: { value: new THREE.Vector2(1, 1) },
       hairStyle: { value: hairStyle },
       ...shared,
@@ -67,6 +73,7 @@ export function surface({
       uniform vec3 eyes[2], eyeForward;
       uniform bool emitting, reflection, trace; uniform int kind, gobo;
       uniform vec2 cone, extent; uniform float goboScale, focus, level, grid; uniform vec4 bright;
+      uniform vec3 sunDirection, sunGlow;
       ${emissionGLSL}
       ${frameGLSL}
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
@@ -90,7 +97,9 @@ export function surface({
           float k = distribution(dir.z, dir.y, cone, kind) / max(dir.z, .0001);
           k *= level*brightness(bright, local.xy/extent)*louver(dir.xy/max(dir.z,.0001), grid);
           if(gobo > 0 && k > 0.) k *= cookie(gobo, (dir.xy/dir.z + local.xy/focus)*goboScale);
-          c = glow*k; s = -1.;
+          c = glow*k*outlook(dir.y,kind); s = -1.;
+          // The disc of the sun, half a degree across, seen through the glass.
+          if(kind == 2) c += sunGlow*smoothstep(.0049,.0044,distance(-dir,sunDirection));
         }
         if(reflection){
           oPos = vec4(s<0. ? min(c,vec3(65000.)) : vec3(0.),1.);
@@ -247,6 +256,14 @@ const lightMaterial = new THREE.ShaderMaterial({
     gobo: { value: 0 },
     goboScale: { value: 1 },
     grid: { value: 0 },
+    gradient: { value: 0 },
+    ground: { value: new THREE.Vector3() },
+    slack: { value: 0 },
+    wallAt: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+    wallIn: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+    wallRight: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+    bays: { value: [new THREE.Vector2(), new THREE.Vector2()] },
+    windows: { value: Array.from({ length: 2 * BAYS }, () => new THREE.Vector4()) },
     projectionShift: { value: new THREE.Vector2() },
     eye: { value: new THREE.Vector3() },
     eyes: shared.eyes,
@@ -261,7 +278,8 @@ const lightMaterial = new THREE.ShaderMaterial({
     uniform vec3 lp,lf,lr,lu,intensity,eye,eyes[2],eyeForward,skinTone,patchPos[4],patchNor[4];
     uniform vec2 cone,projectionShift,turn;
     uniform float lobe, soft, cell, goboScale, grid;
-    uniform vec3 origin, gate, bounceNormal; uniform float radiusSq, lift, texelAngle;
+    uniform vec3 origin, gate, bounceNormal; uniform float radiusSq, lift, texelAngle, slack;
+    uniform vec3 wallAt[2], wallIn[2], wallRight[2]; uniform vec2 bays[2]; uniform vec4 windows[${2 * BAYS}];
     ${emissionGLSL}
     ${frameGLSL}
     const float PI = 3.14159265;
@@ -357,8 +375,29 @@ const lightMaterial = new THREE.ShaderMaterial({
       }
       return open/16.;
     }
+    // Follow the ray toward the sun out of the room. It counts if it leaves
+    // through glass. The layout matches paneGrid() and panes().
+    float glazed(vec3 P, vec3 L, float away){
+      float open = 0.;
+      for(int w=0; w<2; w++){
+        float slope = dot(L,wallIn[w]), far = dot(wallAt[w]-P,wallIn[w])/slope;
+        if(bays[w].x<.5 || slope>=0. || far<=0.) continue;
+        vec3 q = P+L*far-wallAt[w];
+        float across = dot(q,wallRight[w]), width = bays[w].y/bays[w].x, bay = floor(across/width+.5*bays[w].x);
+        if(bay<0. || bay>=bays[w].x) continue;
+        vec4 h = windows[w*${BAYS}+int(bay)];
+        if(h.y<=0.) continue;
+        vec2 n = vec2(mod(h.w,4.),floor(h.w/4.)), pitch = (h.yz-.045)/n;
+        vec2 at = vec2(across-(bay+.5-.5*bays[w].x)*width,q.y-h.x)+.5*n*pitch;
+        vec2 off = abs(at-(clamp(floor(at/pitch),vec2(0.),n-1.)+.5)*pitch)-.5*(pitch-.055);
+        float soft = max(.001,cell*far/away);
+        open += edge(off.x,soft)*edge(off.y,soft);
+      }
+      return open;
+    }
     // What the sampled point sends along -L, before anything blocks it.
-    float sent(vec3 L, float cl, float d2){
+    float sent(vec3 P, vec3 L, float cl, float d2){
+      if(kind==4) return glazed(P,L,sqrt(d2));
       vec2 slope = vec2(dot(-L,lr),dot(-L,lu))/cl;
       float e = distribution(cl,-L.y,cone,kind)*louver(slope,grid) / max(d2,${minDistanceSq});
       if(gobo>0 && e>0.) e *= cookie(gobo, (slope+projectionShift)*goboScale);
@@ -371,7 +410,7 @@ const lightMaterial = new THREE.ShaderMaterial({
       L /= max(sqrt(d2),.0001);
       float nl = dot(N,L), cl = dot(-L,lf);
       if(cl<=0. || nl<=0.) return 0.;
-      float e = sent(L,cl,d2);
+      float e = sent(P,L,cl,d2);
       if(e<=0.) return 0.;
       // Blend over the edge of the face map so the change in shadow
       // resolution never draws a line across the model's neck.
@@ -466,7 +505,7 @@ const lightMaterial = new THREE.ShaderMaterial({
       float coverage = 0.;
       if(kind == 3){
         if(dot(-L,bounceNormal)<=0.) discard;
-        if(depthGap(mapA,mA,origin,gate,coverage)>.025) discard;
+        if(depthGap(mapA,mA,origin,gate,coverage)>slack) discard;
         vec3 Q = P+N*.035-lp;
         float dq = length(Q);
         Q /= max(dq,.0001);
@@ -500,13 +539,13 @@ const lightMaterial = new THREE.ShaderMaterial({
           // light travelled through thin tissue. Distances are in feet.
           float path = depthGap(mapA,mA,lp,P,coverage);
           if(coverage>0. && path>0. && path<.04){
-            float through = sent(L,cl,d2);
+            float through = sent(P,L,cl,d2);
             vec3 transmission = vec3(.36,.12,.055)*exp(-path*vec3(150.,400.,620.));
             light += al.rgb*transmission*(through*coverage*smoothstep(0.,.2,-nl)*(.18-.82*nl)/PI);
           }
         }
       }
-      o = vec4(max(light,vec3(0.))*intensity,0.);
+      o = vec4(max(light,vec3(0.))*intensity*outlook(-L.y,kind),0.);
     }`,
 });
 
@@ -1049,9 +1088,10 @@ export class Engine {
 
   // Draw what lies in the way of one point on a light.
   aim(s, q) {
-    const { mB, texelAngle } = lightMaterial.uniforms;
+    const { mB, texelAngle } = lightMaterial.uniforms,
+      { near = 0.08, far = 450 } = s;
     texelAngle.value = (2 * Math.tan(THREE.MathUtils.degToRad(s.spread / 2))) / WIDE_MAP;
-    mB.value.copy(this.frustum(q.position, q.position.clone().add(s.forward), s.up, s.spread, 0.08, 450));
+    mB.value.copy(this.frustum(q.position, q.position.clone().add(s.forward), s.up, s.spread, near, far));
     this.fill(this.wide, [LAYER.caster, LAYER.fine], this.lamp, distanceMaterial, q.position);
   }
   // Light straight from that point. It stands for a disc of the light with the
@@ -1072,17 +1112,39 @@ export class Engine {
       u.projectionShift.value.set(offset.dot(s.right), offset.dot(s.up));
     }
     u.cone.value.set(...(s.cone || [0, 0]));
+    if (s.kind === 2) {
+      u.gradient.value = s.gradient;
+      u.ground.value.copy(s.ground);
+    }
+    if (s.kind === 4) this.glaze(s.banks);
     u.cell.value = cell;
     u.intensity.value.copy(s.intensity).multiplyScalar(q.weight * share);
     const toHead = headCenter ? headCenter.distanceTo(q.position) : 0;
     u.useA.value = headCenter && toHead > headRadius * 1.2 ? 1 : 0;
     if (u.useA.value) {
       const angle = THREE.MathUtils.radToDeg(2 * Math.asin(headRadius / toHead));
-      u.mA.value.copy(this.frustum(q.position, headCenter, s.up, angle, 0.08, toHead + 3));
+      u.mA.value.copy(this.frustum(q.position, headCenter, s.up, angle, s.near || 0.08, toHead + 3));
       this.fill(this.head, [LAYER.caster, LAYER.fine], this.lamp, distanceMaterial, q.position);
     }
     u.mapA.value = this.head.texture;
     u.mapB.value = this.wide.texture;
+  }
+  // The windows that the sun can shine through.
+  glaze(banks) {
+    const u = lightMaterial.uniforms;
+    for (const bays of u.bays.value) bays.set(0, 0);
+    for (const w of u.windows.value) w.set(0, 0, 0, 0);
+    for (const [i, { wall }] of banks.entries()) {
+      u.wallAt.value[i].copy(wall.center).addScaledVector(wall.forward, GLASS);
+      u.wallIn.value[i].copy(wall.forward);
+      u.wallRight.value[i].copy(wall.right);
+      u.bays.value[i].set(wall.bays, wall.width);
+      for (const { kind, bay, y, width, height } of wall.holes) {
+        if (kind === "door") continue;
+        const [nx, ny] = paneGrid(width, height);
+        u.windows.value[i * BAYS + bay].set(y, width, height, nx + 4 * ny);
+      }
+    }
   }
   // Light that left the point and reached the subject by way of a surface.
   reflect(q, b, share = 1) {
@@ -1094,6 +1156,9 @@ export class Engine {
     u.mapA.value = this.wide.texture;
     u.mA.value.copy(u.mB.value);
     u.gate.value.copy(b.gate);
+    // The sun can graze a floor, where one texel of its map spans several
+    // inches of depth. On the body that much would light the far side.
+    u.slack.value = q.parallel && !b.onBody ? 0.4 : 0.025;
     u.radiusSq.value = b.area / Math.PI;
     u.lift.value = b.body ? SKIN_LIFT : LIFT;
     u.bounceNormal.value.copy(b.normal);

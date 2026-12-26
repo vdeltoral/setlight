@@ -2,7 +2,8 @@ import * as T from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { LAYER as L, MAT, surface } from "./engine.js";
 import { at, axes, rotate, Y, V, dimensions, rad, temperature, energy, face, modelScale } from "./setup.js";
-import { walls, panes, back } from "./spaces.js";
+import { walls, panes, back, GLASS } from "./spaces.js";
+import { weather, sunlit, roomSphere } from "./weather.js";
 import { gridLimit } from "./emitters.js";
 import { POSES, figure, garments, hairVolume, eyePatches } from "./figure.js";
 const FX = [L.view, L.fixture],
@@ -180,8 +181,36 @@ function buildFigure(g, o) {
     rod(g, pos(a, 0.51).setY(0.45), pos(a + Math.PI / 2, 0.51).setY(0.45), 0.026, black, PROP);
   }
 }
+// Cover a rectangle except for some holes, in upright strips. Nothing lies
+// behind the glass, where it would flicker through from a distance.
+function around({ x, y, width, height }, holes) {
+  const out = [],
+    top = y + height / 2;
+  const edges = [
+    x - width / 2,
+    x + width / 2,
+    ...holes.flatMap((h) => [h.x - h.width / 2, h.x + h.width / 2]),
+  ];
+  edges.sort((a, b) => a - b);
+  for (let i = 1; i < edges.length; i++) {
+    const [a, b] = [edges[i - 1], edges[i]],
+      middle = (a + b) / 2;
+    if (b - a < 1e-6 || Math.abs(middle - x) > width / 2) continue;
+    let from = y - height / 2;
+    const gap = (to) => {
+      if (to - from > 1e-6) out.push([middle, (from + to) / 2, b - a, to - from]);
+    };
+    const over = holes.filter((h) => Math.abs(h.x - middle) < h.width / 2).sort((a, b) => a.y - b.y);
+    for (const h of over) {
+      gap(h.y - h.height / 2);
+      from = h.y + h.height / 2;
+    }
+    gap(top);
+  }
+  return out;
+}
 // Batch the trim and panes by finish to keep large window banks inexpensive.
-function buildWall(shell, wall, daylight) {
+function buildWall(shell, wall) {
   const g = group(shell, ...wall.center.toArray());
   g.rotation.y = wall.yaw;
   g.userData.wall = wall;
@@ -195,32 +224,67 @@ function buildWall(shell, wall, daylight) {
     batches.get(color).push(l, b, z, r, b, z, r, t, z, l, b, z, r, t, z, l, t, z);
   }
   const trim = 0x373b40;
-  rect(wall.color, 0, 0, 0, wall.width, wall.height);
+  const glass = panes(wall),
+    whole = { x: 0, y: 0, width: wall.width, height: wall.height };
+  for (const [x, y, w, h] of around(whole, wall.holes)) rect(wall.color, x, y, 0, w, h);
   rect(trim, 0, 0.06 - wall.height / 2, 0.01, wall.width, 0.12);
   rect(trim, 0, wall.height / 2 - 0.04, 0.01, wall.width, 0.08);
   for (const { x, y, width: w, height: h, kind } of wall.holes) {
-    rect(trim, x, y, 0.02, w + 0.1, h + 0.1);
+    const inside = glass.filter((p) => Math.abs(p.x - x) < w / 2 && Math.abs(p.y - y) < h / 2);
+    const frame = { x, y, width: w + 0.1, height: h + 0.1 };
+    for (const strip of around(frame, inside))
+      rect(trim, strip[0], strip[1], kind === "door" ? 0.02 : GLASS, ...strip.slice(2));
     if (kind === "door") {
       rect(0x9d8267, x, y, 0.035, w - 0.08, h - 0.08);
       rect(trim, x + w * 0.33, y - 0.18, 0.05, 0.24, 0.07);
       continue;
     }
   }
-  for (const p of panes(wall)) rect("sky", p.x, p.y, 0.035, p.width, p.height);
+  for (const p of glass) rect("sky", p.x, p.y, GLASS, p.width, p.height);
   for (const [key, vertices] of batches) {
     const geo = new T.BufferGeometry();
     geo.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
     geo.computeVertexNormals();
     const sky = key === "sky",
-      color = sky ? 0xcbe3ff : key;
-    const pane = mesh(g, geo, look(sky ? 0x393e46 : color, { noShadow: true, rough: 0.95 }), VISIBLE);
+      pane = mesh(g, geo, look(sky ? 0x393e46 : key, { noShadow: true, rough: 0.95 }), VISIBLE);
     if (sky) {
       g.userData.sky = pane;
-      const mat = pane.userData.room;
-      mat.color.setScalar(0.055);
-      mat.emissive.set(color).multiplyScalar(daylight * 0.019);
+      pane.userData.room.color.setScalar(0.055);
     }
   }
+}
+// Stop the sun in the studio view everywhere but at the glass. The view hides
+// the walls nearest to it, so this shell stays out of sight and only casts.
+function buildShutters(scene, room, list, sun) {
+  const material = new T.MeshBasicMaterial({
+    colorWrite: false,
+    depthWrite: false,
+    side: T.DoubleSide,
+    shadowSide: T.DoubleSide,
+  });
+  const parts = list.map((wall) => {
+    const whole = { x: 0, y: 0, width: wall.width, height: wall.height };
+    return mergeGeometries(
+      around(whole, panes(wall)).map(([x, y, w, h]) => new T.PlaneGeometry(w, h).translate(x, y, 0)),
+    )
+      .rotateY(wall.yaw)
+      .translate(...wall.center.toArray());
+  });
+  parts.push(
+    new T.PlaneGeometry(room.width, room.length)
+      .rotateX(Math.PI / 2)
+      .translate(0, room.height, list[1].center.z),
+  );
+  const geometry = mergeGeometries(parts);
+  for (const part of parts) part.dispose();
+  const m = add(scene, new T.Mesh(geometry, material));
+  m.layers.set(L.set);
+  m.castShadow = true;
+  m.raycast = () => {};
+  // The work light shines through the walls.
+  m.onBeforeShadow = (renderer, object, camera, shadowCamera) =>
+    geometry.setDrawRange(0, shadowCamera === sun.shadow.camera ? Infinity : 0);
+  return m;
 }
 function buildPaper(g, o) {
   const w = o.width,
@@ -425,6 +489,10 @@ export class Studio {
     const edge = new T.DirectionalLight(0xc7dcff, 1.8);
     edge.position.set(2, 3, -9);
     this.scene.add(hemi, sky, sky.target, edge);
+    this.sun = new T.DirectionalLight(0xffffff, 0);
+    this.sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(this.sun.shadow, { normalBias: 0.02, bias: -0.0004, autoUpdate: false });
+    this.scene.add(this.sun, this.sun.target);
     this.lamps = Array.from({ length: 12 }, () => {
       const light = add(this.scene, new T.SpotLight(0xffffff, 0, 20, 1.23, 0.65, 2));
       this.scene.add(light.target);
@@ -433,11 +501,23 @@ export class Studio {
     this.scene.fog = new T.FogExp2(0x17191e, 0.019);
   }
   environment(room) {
-    const signature = JSON.stringify(room);
-    if (this.layout === signature) return;
-    this.layout = signature;
+    const { daylight, time, clouds, facing, ...layout } = room || {};
+    const signature = JSON.stringify(layout);
+    if (this.layout !== signature) {
+      this.layout = signature;
+      this.build(room);
+    }
+    this.outside(room);
+  }
+  build(room) {
     this.scene.fog.density = room ? 0.002 : 0.019;
     if (this.shell) dispose(this.shell);
+    if (this.shutters) {
+      this.shutters.geometry.dispose();
+      this.shutters.material.dispose();
+      this.shutters.removeFromParent();
+      this.shutters = null;
+    }
     this.shell = group(this.scene);
     this.floor.scale.set(room ? room.width / 450 : 1, room ? room.length / 450 : 1, 1);
     this.floor.position.z = room ? back + room.length / 2 : 0;
@@ -450,7 +530,52 @@ export class Studio {
     );
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.set(0, room.height, this.floor.position.z);
-    for (const wall of walls(room)) buildWall(this.shell, wall, room.daylight);
+    const list = walls(room);
+    for (const wall of list) buildWall(this.shell, wall);
+    this.shutters = buildShutters(this.scene, room, list, this.sun);
+  }
+  // Show the weather in the studio view. Its work lights stay on at night.
+  outside(room) {
+    const { sun } = this;
+    // A light that comes and goes would rebuild every shader.
+    sun.visible = sun.castShadow = !!room;
+    sun.intensity = 0;
+    sun.shadow.autoUpdate = false;
+    if (!room) return;
+    const { direction, sky, beam, tint, sun: light, aureole } = weather(room);
+    const banks = this.shell.children.map((g) => g.userData).filter((g) => g.sky);
+    const paint = (color, v) => color.setRGB(v.x, v.y, v.z).multiplyScalar(1 / Math.max(v.x, v.y, v.z));
+    for (const { sky: pane, wall } of banks) {
+      const level = (sky / 20000) * (1 - aureole * wall.forward.dot(direction));
+      paint(pane.userData.room.emissive, tint).multiplyScalar(
+        room.daylight * 0.0145 * Math.min(1.1, level ** 0.35),
+      );
+    }
+    if (
+      !beam ||
+      !room.daylight ||
+      !sunlit(
+        banks.map((b) => b.wall),
+        direction,
+      ).length
+    )
+      return;
+    const { center, radius } = roomSphere(room, back);
+    paint(sun.color, light);
+    sun.intensity = 4.5 * (beam / 64000) ** 0.4 * (room.daylight / 100) ** 0.4;
+    sun.position.copy(center).addScaledVector(direction, radius + 1);
+    sun.target.position.copy(center);
+    sun.shadow.autoUpdate = true;
+    const c = sun.shadow.camera;
+    Object.assign(c, {
+      left: -radius,
+      right: radius,
+      top: radius,
+      bottom: -radius,
+      near: 0.1,
+      far: 2 * radius + 2,
+    });
+    c.updateProjectionMatrix();
   }
   set(s) {
     this.environment(s.room);
@@ -555,6 +680,15 @@ export class Studio {
       u.level.value = light.level || 1;
       u.grid.value = light.grid || 0;
       u.extent.value.set(...(light.extent || [1, 1]));
+      if (light.kind !== 2) return;
+      const { sun, ground, gradient, right, up, forward } = light;
+      u.gradient.value = gradient;
+      u.ground.value.copy(ground);
+      u.sunGlow.value.setScalar(0);
+      if (!sun) return;
+      u.sunGlow.value.copy(sun.glow);
+      const d = sun.direction;
+      u.sunDirection.value.set(d.dot(right), d.dot(up), d.dot(forward));
     }
     for (const [id, part] of this.parts) {
       const { panel } = part.userData;

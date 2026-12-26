@@ -25,8 +25,30 @@ export const spaces = {
   white: "White studio",
   black: "Blackout studio",
 };
-export const bounds = { width: [6, 80], length: [8, 100], height: [7, 32], daylight: [0, 100] };
+export const directions = {
+  0: "North",
+  45: "Northeast",
+  90: "East",
+  135: "Southeast",
+  180: "South",
+  225: "Southwest",
+  270: "West",
+  315: "Northwest",
+};
+export const bounds = {
+  width: [6, 80],
+  length: [8, 100],
+  height: [7, 32],
+  daylight: [0, 100],
+  time: [0, 1439],
+  clouds: [0, 100],
+};
+// Rooms saved before the weather could change had an overcast sky at noon.
+const climate = { time: 720, clouds: 100, facing: 270 };
+export const hasWindows = (room) =>
+  Object.values(room?.walls ?? {}).some(({ slots }) => slots.some((t) => t !== "wall" && t !== "door"));
 export const back = -2;
+export const GLASS = 0.035; // how far the glass stands in front of the wall
 export const span = (room, side) => (["back", "front"].includes(side) ? room.width : room.length);
 export const bays = (room, side) => Math.max(2, Math.min(16, Math.round(span(room, side) / 5)));
 
@@ -38,7 +60,7 @@ export function space(key) {
     white: [20, 26, 12, "white"],
     black: [22, 30, 14, "charcoal"],
   }[key];
-  const room = { preset: key, width, length, height, daylight: 65, walls: {} };
+  const room = { preset: key, width, length, height, daylight: 65, ...climate, walls: {} };
   for (const side of Object.keys(sides)) {
     const slots = Array.from({ length: bays(room, side) }, (_, i) => {
       if (key === "loft" && ["back", "left"].includes(side) && i < bays(room, side) - 1) return "full";
@@ -59,9 +81,12 @@ export function validateSpace(data) {
   check(typeof data.preset === "string" && Object.hasOwn(spaces, data.preset) && data.preset !== "open");
   const out = { preset: data.preset, walls: {} };
   for (const [key, [min, max]] of Object.entries(bounds)) {
-    check(Number.isFinite(data[key]) && data[key] >= min && data[key] <= max);
-    out[key] = data[key];
+    const v = data[key] ?? climate[key];
+    check(Number.isFinite(v) && v >= min && v <= max);
+    out[key] = v;
   }
+  out.facing = data.facing ?? climate.facing;
+  check(typeof out.facing === "number" && Object.hasOwn(directions, out.facing));
   for (const side of Object.keys(sides)) {
     const { paint, slots } = data.walls[side];
     check(typeof paint === "string" && Object.hasOwn(paints, paint));
@@ -110,6 +135,7 @@ export function walls(room) {
       const x = (i + 0.5) * step - w / 2,
         y = door ? (h - height) / 2 : full ? 0 : offset * (height - h) * 0.4;
       holes.push({
+        bay: i,
         kind,
         x,
         y,
@@ -121,18 +147,30 @@ export function walls(room) {
           .add(v(0, y, 0)),
       });
     });
-    return { side, center, forward, right, yaw, width: w, height, holes, color: paints[paint] };
+    return {
+      side,
+      center,
+      forward,
+      right,
+      yaw,
+      width: w,
+      height,
+      bays: slots.length,
+      holes,
+      color: paints[paint],
+    };
   });
 }
 
+// How many panes a window has, across and down.
+export const paneGrid = (width, height) => [width > 3 ? 2 : 1, Math.max(1, Math.round(height / 3.5))];
 // Share the clear glass dimensions with the emitter, including the frame
 // and the bars between panes. Coordinates are local to the wall.
 export function panes(wall) {
   const glass = [];
   for (const { x, y, width, height, kind } of wall.holes) {
     if (kind === "door") continue;
-    const nx = width > 3 ? 2 : 1,
-      ny = Math.max(1, Math.round(height / 3.5));
+    const [nx, ny] = paneGrid(width, height);
     const w = (width - 0.1 - (nx - 1) * 0.055) / nx;
     const h = (height - 0.1 - (ny - 1) * 0.055) / ny;
     for (let j = 0; j < ny; j++)
@@ -147,7 +185,7 @@ export function panes(wall) {
           position: wall.center
             .clone()
             .addScaledVector(wall.right, px)
-            .addScaledVector(wall.forward, 0.035)
+            .addScaledVector(wall.forward, GLASS)
             .add(v(0, py, 0)),
         });
       }

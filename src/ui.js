@@ -238,11 +238,14 @@ export function fields(api) {
     sync(() => (value.textContent = get()));
     return row(title, value);
   };
-  const numeric = (title, min, max, step, unit, get, set, cls = "", axis = "") => {
-    const round = (n) => +n.toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0);
+  // "text" holds functions that show and read a value that is not a plain number.
+  const numeric = (title, min, max, step, unit, get, set, cls = "", axis = "", text) => {
+    const round = (n) => +n.toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0),
+      show = text?.show || String,
+      parse = text?.parse || ((str) => Number(str.trim()));
     const input = node("input", "");
     input.type = "text";
-    input.inputMode = "decimal";
+    if (!text) input.inputMode = "decimal";
     input.setAttribute("aria-label", title);
     input.setAttribute("role", "spinbutton");
     input.setAttribute("aria-valuemin", min);
@@ -255,12 +258,12 @@ export function fields(api) {
       unit ? label(unit) : null,
     );
     const commit = () => {
-      const val = Number(input.value.trim());
+      const val = parse(input.value);
       if (input.value.trim() && isFinite(val) && val !== round(get())) {
         set(clamp(round(val), min, max));
         api.change();
       }
-      input.value = round(get());
+      input.value = show(round(get()));
     };
     input.onfocus = () => {
       api.begin();
@@ -274,7 +277,7 @@ export function fields(api) {
       if (e.key === "Enter") input.blur();
       if (e.key === "Escape") {
         e.stopPropagation();
-        input.value = round(get());
+        input.value = show(round(get()));
         input.blur();
       }
       if (["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
@@ -286,14 +289,14 @@ export function fields(api) {
               ? max
               : round(get() + step * (e.key === "ArrowDown" ? -1 : 1) * (e.shiftKey ? 10 : 1));
         set(clamp(v, min, max));
-        input.value = round(get());
+        input.value = show(round(get()));
         api.change();
       }
     };
     sync(() => {
-      if (document.activeElement !== input) input.value = round(get());
+      if (document.activeElement !== input) input.value = show(round(get()));
       input.setAttribute("aria-valuenow", round(get()));
-      input.setAttribute("aria-valuetext", round(get()) + " " + unit);
+      input.setAttribute("aria-valuetext", (show(round(get())) + " " + unit).trim());
     });
     return el;
   };
@@ -330,7 +333,7 @@ export function fields(api) {
     el.onpointerup = () => stop(false);
     el.onpointercancel = el.onlostpointercapture = () => stop(true);
   };
-  const slider = (title, min, max, step, unit, get, set, cls = "", initial) => {
+  const slider = (title, min, max, step, unit, get, set, cls = "", initial, text) => {
     const r = node("input", cls);
     Object.assign(r, { type: "range", min, max, step });
     r.setAttribute("aria-label", title);
@@ -346,13 +349,13 @@ export function fields(api) {
     sync(() => {
       r.value = get();
       r.style.setProperty("--fill", clamp((get() - min) / (max - min), 0, 1) * 100 + "%");
-      r.setAttribute("aria-valuetext", r.value + " " + unit);
+      r.setAttribute("aria-valuetext", text ? text.show(get()) : r.value + " " + unit);
     });
     if (initial !== undefined)
       r.ondblclick = () => {
         if (get() !== initial) api.edit(() => set(initial));
       };
-    const line = row(title, numeric(title, min, max, step, unit, get, set));
+    const line = row(title, numeric(title, min, max, step, unit, get, set, text ? "worded" : "", "", text));
     scrub(line.firstChild, min, max, step, get, set);
     return node("div", "slide", line, r);
   };
