@@ -550,8 +550,43 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 50%;
   box-shadow: 0 2px 5px #0008;
 }
+.open {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .inspector .button {
+  flex: 1;
   min-height: 37px;
+}
+.invite {
+  position: absolute;
+  right: calc(100% + var(--gutter) + 10px);
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 37px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: #2b2d31;
+  box-shadow: 0 4px 18px #0008;
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: rise 0.18s ease-out;
+}
+.invite .icon {
+  flex: none;
+  color: var(--key);
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 .section {
@@ -620,18 +655,8 @@ input[type="range"]::-moz-range-thumb {
   color: var(--key);
 }
 .contact span {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  display: block;
   padding-top: 11px;
-}
-.contact .icon {
-  color: var(--muted);
-  width: 16px;
-  height: 16px;
-}
-.contact a:hover .icon {
-  color: var(--key);
 }
 
 .split {
@@ -926,37 +951,6 @@ footer {
 footer .brand {
   font-size: 1.14rem;
 }
-.toast {
-  position: fixed;
-  z-index: 20;
-  left: 50%;
-  bottom: calc(18px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: max-content;
-  max-width: calc(100% - 24px);
-  padding: 8px 8px 8px 18px;
-  border-radius: 12px;
-  background: #2b2d31;
-  box-shadow: 0 10px 38px #0009;
-  font-size: 0.94rem;
-  font-weight: 540;
-  animation: rise 0.18s ease-out;
-}
-.toast button {
-  flex: none;
-  width: 40px;
-  margin-left: -6px;
-  padding: 0;
-}
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 6px);
-  }
-}
 .missing {
   display: grid;
   min-height: 100svh;
@@ -1032,8 +1026,8 @@ footer .brand {
     padding-block: 7px;
   }
   .inspector {
-    flex-direction: row;
-    gap: 20px;
+    flex-flow: row wrap;
+    gap: 14px 20px;
     align-items: center;
   }
   .sources {
@@ -1054,8 +1048,16 @@ footer .brand {
     background: transparent;
     color: var(--muted);
   }
+  .open {
+    flex: 1 0 100%;
+  }
   .inspector .button {
+    flex: none;
     min-height: 40px;
+  }
+  .invite {
+    position: static;
+    box-shadow: none;
   }
   .bar .settings {
     display: initial;
@@ -1171,19 +1173,11 @@ footer .brand {
   }
   .inspector {
     display: grid;
-    grid-template-columns: 1fr auto;
     gap: 14px;
-  }
-  .inspector .button {
-    grid-column: 2;
-    grid-row: 1;
   }
   .sources {
     grid-template-columns: 1fr 1fr;
     gap: 14px;
-  }
-  .sliders {
-    grid-column: 1 / -1;
   }
   .sources [data-light] span {
     display: none;
@@ -1332,12 +1326,10 @@ footer .brand {
     width: 30px;
   }
   .inspector {
-    grid-template-columns: 1fr;
     gap: 12px;
   }
   .inspector .button {
-    grid-column: auto;
-    grid-row: auto;
+    flex: 1;
   }
   .sources {
     gap: 10px;
@@ -1421,6 +1413,16 @@ footer .brand {
   .actions .button {
     padding-inline: 8px;
     gap: 6px;
+  }
+  .inspector .button {
+    padding-inline: 10px;
+  }
+  .invite {
+    gap: 6px;
+    padding: 0 8px;
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: normal;
   }
   .sources button[data-light] .icon {
     display: none;

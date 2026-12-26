@@ -713,7 +713,6 @@ const sections = {
     const ready = () => el('.live #portrait[aria-busy="false"]').waitFor();
     await ready();
     assert.equal(await el("#gallery a").count(), 14);
-    assert.equal(await el('#gallery use[href="#arrow"]').count(), 14);
     const github = role("link", "Check out on GitHub");
     assert.equal(await github.getAttribute("href"), "https://github.com/vdeltoral/setlight");
     assert.equal(await el(".actions .primary").getAttribute("href"), "/studio/");
@@ -747,12 +746,7 @@ const sections = {
     await btn("Rim light power");
     assert.equal(await el("[data-light=rim] span").textContent(), "Off");
     await btn("Reset lighting");
-    const toast = el(".toast");
-    await toast.waitFor();
-    await ready();
-    assert.equal(await toast.locator("a").getAttribute("href"), await el("#open-setup").getAttribute("href"));
-    await btn("Dismiss");
-    assert.ok(await toast.isHidden());
+    await el(".invite").waitFor();
     assert.equal(await el("#angle").inputValue(), "-82");
     assert.equal(await el("#power").inputValue(), "85");
 
@@ -764,13 +758,24 @@ const sections = {
       const overflow = await page.evaluate(() =>
         [
           ...document.querySelectorAll(
-            "html, .actions, .preview, .preview button, .inspector, .sliders, .top .wrap",
+            "html, .actions, .preview, .preview button, .inspector, .sliders, .open, .invite, .top .wrap",
           ),
         ]
           .filter((n) => n.scrollWidth > n.clientWidth + 1)
           .map((n) => n.outerHTML.slice(0, 80)),
       );
       assert.deepEqual(overflow, [], width + "px");
+      // The invitation covers none of the controls.
+      const covered = await page.evaluate(() => {
+        const a = document.querySelector(".invite").getBoundingClientRect();
+        return [...document.querySelectorAll(".preview :is(button, input, output, a)")]
+          .filter((n) => {
+            const b = n.getBoundingClientRect();
+            return b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top;
+          })
+          .map((n) => n.outerHTML.slice(0, 80));
+      });
+      assert.deepEqual(covered, [], width + "px");
     }
     await btn("Menu");
     await press("Escape");

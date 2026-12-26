@@ -16,8 +16,7 @@ const lights = all("[data-light]"),
   views = all("[data-view] button"),
   grid = $("[data-icon=grid]"),
   link = $("#open-setup"),
-  toast = document.querySelector(".toast"),
-  open = toast.querySelector("a");
+  invite = $(".invite");
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const defaults = [-82, 120];
 
@@ -92,8 +91,7 @@ async function start() {
 
   let rendering = 0,
     revision = 0,
-    motion = 0,
-    visible = true;
+    motion = 0;
   const target = face(s);
   function render() {
     rendering = 0;
@@ -121,11 +119,11 @@ async function start() {
     const id = ++revision;
     try {
       const encoded = await encodeSetup(s);
-      if (id === revision) link.href = open.href = "/studio/#s=" + encoded;
+      if (id === revision) link.href = "/studio/#s=" + encoded;
     } catch {
       // Some WebGL browsers lack raw deflate streams for setup links.
-      link.href = open.href = "/studio/";
-      link.firstChild.textContent = "Open studio ";
+      link.href = "/studio/";
+      link.textContent = "Open studio";
     }
   }
 
@@ -194,12 +192,11 @@ async function start() {
     view.addEventListener("lostpointercapture", updateLink);
   }
 
-  // Offer the studio once, after a few seconds of use.
+  // Point to the studio after a few seconds of use.
   let used = 0;
-  const invite = () => (used ||= setTimeout(() => (toast.hidden = !visible), 4000));
-  root.addEventListener("pointerdown", invite);
-  root.addEventListener("input", invite);
-  toast.querySelector("button").addEventListener("click", () => (toast.hidden = true));
+  const use = () => (used ||= setTimeout(() => (invite.hidden = false), 4000));
+  root.addEventListener("pointerdown", use);
+  root.addEventListener("input", use);
 
   // One short move demonstrates the relationship between the two views.
   const stop = () => {
@@ -222,10 +219,8 @@ async function start() {
     still.addEventListener("change", stop, { once: true });
   }
   const visibility = new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
-    if (visible) photo.start();
+    if (entry.isIntersecting) photo.start();
     else {
-      toast.hidden = true;
       stop();
       photo.stop();
     }
@@ -243,7 +238,7 @@ async function start() {
 }
 
 function fallback() {
-  toast.remove();
+  invite.remove();
   root.inert = false;
   root.classList.remove("live");
   root.classList.add("unavailable");

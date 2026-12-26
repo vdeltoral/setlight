@@ -32,12 +32,6 @@ function updateSteps() {
   previous.disabled = gallery.scrollLeft <= 1;
   next.disabled = gallery.scrollLeft >= gallery.scrollWidth - gallery.clientWidth - 1;
 }
-for (const caption of gallery.querySelectorAll("span")) {
-  caption.insertAdjacentHTML(
-    "beforeend",
-    '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#arrow" /></svg>',
-  );
-}
 for (const [index, button] of [previous, next].entries()) {
   button.addEventListener("click", () => {
     const gap = parseFloat(getComputedStyle(gallery).columnGap);
@@ -80,6 +74,6 @@ for (const button of document.querySelectorAll("[data-space]")) {
     const name = button.firstElementChild.textContent;
     $("img", roomView).src = "/img/room-" + key + ".webp";
     $("img", roomView).alt = name + " · " + button.lastElementChild.textContent;
-    $(".button span", roomView).textContent = "Open " + name;
+    $(".button", roomView).textContent = "Open " + name;
   });
 }

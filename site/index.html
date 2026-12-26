@@ -167,12 +167,15 @@
                   <input type="range" id="kelvin" min="2000" max="10000" step="100" value="3600" />
                 </div>
               </div>
-              <a href="/studio/#preset=warm" class="button" id="open-setup"
-                >Open in studio
-                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-                  <path id="arrow" d="M5 19 19 5M6 5h13v13" />
-                </svg>
-              </a>
+              <div class="open">
+                <p class="invite" role="status" hidden>
+                  Want the full experience?
+                  <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M4 12h16m-6-6 6 6-6 6" />
+                  </svg>
+                </p>
+                <a href="/studio/#preset=warm" class="button" id="open-setup">Open in studio</a>
+              </div>
             </div>
           </div>
         </div>
@@ -208,10 +211,7 @@
             height="1100"
             alt="Airy Studio with windows along the left and back walls"
           />
-          <span class="button"
-            ><span>Open Airy Studio</span
-            ><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#arrow" /></svg
-          ></span>
+          <span class="button">Open Airy Studio</span>
         </a>
       </section>
 
@@ -663,12 +663,5 @@
       <a href="https://github.com/vdeltoral/setlight">GitHub</a>
       <a href="/licenses.txt">Licenses</a>
     </footer>
-    <div class="toast" role="status" hidden>
-      Want the full experience?
-      <a class="button primary" href="/studio/">Open in studio</a>
-      <button type="button" aria-label="Dismiss">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
-      </button>
-    </div>
   </body>
 </html>
