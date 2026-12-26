@@ -84,12 +84,19 @@ window.checkLight = async () => {
   Object.assign(flag, { yaw: key.yaw, tilt: key.tilt });
   portrait.gear = [key, flag];
   const blocked = render(portrait);
+  for (const eye of photo.engine.reflections) eye.layers.disableAll();
+  const flat = render(portrait);
+  for (const eye of photo.engine.reflections) eye.layers.enable(0);
+  // Light off the chest still reaches the face behind the flag. Count what the
+  // eyes reflect apart from it.
   let peak = 0,
+    ghost = 0,
     glint = 0;
   for (let y = 68; y < 100; y++)
     for (let x = 65; x < 127; x++) {
       const i = 4 * (y * w + x);
       peak = Math.max(peak, blocked[i], blocked[i + 1], blocked[i + 2]);
+      ghost = Math.max(ghost, blocked[i + 1] - flat[i + 1]);
       glint = Math.max(glint, lit[i + 1] - matte[i + 1]);
     }
   // A softbox pointing straight down shades the eyes. The lit cheeks and
@@ -175,6 +182,7 @@ window.checkLight = async () => {
     flash,
     slow,
     peak,
+    ghost,
     glint,
     moving,
     finished,

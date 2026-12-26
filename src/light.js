@@ -17,20 +17,25 @@ import {
 import { walls, back } from "./spaces.js";
 import { finishes } from "./studio.js";
 import { patches } from "./figure.js";
-import { PASSES, source, daylight, sampleSource, directSignal } from "./emitters.js";
+import { PASSES, LIFT, SKIN_LIFT, source, daylight, sampleSource, directSignal } from "./emitters.js";
 const PI = Math.PI;
 const luma = V(0.2126, 0.7152, 0.0722);
 const tint = (hex) => {
   const c = new Color(hex);
   return V(c.r, c.g, c.b);
 };
+// Every surface also returns a little light from its top layer, whatever its
+// colour. It is most of what a black flat, black paper or a dark floor gives
+// back. These are the averages of the reflectance in the photograph.
+const sheens = { panel: [0.957, 0.03], paper: [0.984, 0.008], skin: [0.966, 0.04], suit: [0.97, 0.022] };
+const reflects = (hex, [through, sheen]) => tint(hex).multiplyScalar(through).addScalar(sheen);
 // Metallised fabric returns more light than its photographed colour suggests.
 const metals = { silver: V(0.8, 0.81, 0.82), gold: V(0.86, 0.56, 0.2) };
 // Sample both leaves of a hinged flat independently. Panel coordinates are
 // also used for testing visibility between a source and a bounce point.
 function surfaces(s, panels) {
   const out = [];
-  function plane(center, n, r, w, h, color, finish = "white", disc = false, back) {
+  function plane(center, n, r, w, h, color, finish = "white", disc = false, back, sheen = sheens.panel) {
     out.push({
       center,
       n,
@@ -38,10 +43,10 @@ function surfaces(s, panels) {
       u: n.clone().cross(r),
       w,
       h,
-      color: metals[finish] || tint(color),
+      color: metals[finish] || reflects(color, sheen),
       finish,
       disc,
-      back: back && tint(back),
+      back: back && reflects(back, sheen),
     });
   }
   for (const o of s.gear) {
@@ -73,7 +78,7 @@ function surfaces(s, panels) {
   const p = s.paper;
   if (p.visible) {
     const { right, forward } = axes(p);
-    plane(at(p).setY(p.y / 2), forward, right, p.width, p.y, p.color, "white", false, p.color);
+    plane(at(p).setY(p.y / 2), forward, right, p.width, p.y, p.color, "white", false, p.color, sheens.paper);
     plane(
       at(p)
         .setY(0)
@@ -83,6 +88,10 @@ function surfaces(s, panels) {
       p.width,
       p.length,
       p.color,
+      "white",
+      false,
+      undefined,
+      sheens.paper,
     );
   }
   for (const wall of panels) {
@@ -147,12 +156,98 @@ function basis(n) {
   const r = (Math.abs(n.y) > 0.9 ? V(1, 0, 0) : Y.clone()).cross(n).normalize();
   return { r, u: n.clone().cross(r) };
 }
+// The patches of the model stand for its surface as overlapping discs. They
+// come in bands by height, and most paths miss the box around each band.
+const FIELDS = 7;
+function bands(parts) {
+  const out = [];
+  for (let from = 0; from < parts.length; from += PASSES) {
+    const discs = [],
+      low = [Infinity, Infinity, Infinity],
+      high = [-Infinity, -Infinity, -Infinity];
+    for (const { pos, n, area } of parts.slice(from, from + PASSES)) {
+      const square = (1.6 * area) / PI,
+        r = Math.sqrt(square);
+      discs.push(pos.x, pos.y, pos.z, n.x, n.y, n.z, square);
+      [pos.x, pos.y, pos.z].forEach((v, k) => {
+        low[k] = Math.min(low[k], v - r);
+        high[k] = Math.max(high[k], v + r);
+      });
+    }
+    out.push({ from, low, high, discs: Float64Array.from(discs) });
+  }
+  return { parts, bands: out };
+}
+function meets(figure, from, dir, near) {
+  const { x: ox, y: oy, z: oz } = from,
+    { x: dx, y: dy, z: dz } = dir;
+  let hit = -1;
+  for (const { from: first, low, high, discs } of figure.bands) {
+    const ax = (low[0] - ox) / dx,
+      bx = (high[0] - ox) / dx,
+      ay = (low[1] - oy) / dy,
+      by = (high[1] - oy) / dy,
+      az = (low[2] - oz) / dz,
+      bz = (high[2] - oz) / dz;
+    const enter = Math.max(0, Math.min(ax, bx), Math.min(ay, by), Math.min(az, bz)),
+      leave = Math.min(near, Math.max(ax, bx), Math.max(ay, by), Math.max(az, bz));
+    if (!(enter < leave)) continue;
+    for (let i = 0; i < discs.length; i += FIELDS) {
+      const nx = discs[i + 3],
+        ny = discs[i + 4],
+        nz = discs[i + 5],
+        facing = dx * nx + dy * ny + dz * nz;
+      if (facing >= 0) continue;
+      const x = discs[i] - ox,
+        y = discs[i + 1] - oy,
+        z = discs[i + 2] - oz,
+        t = (x * nx + y * ny + z * nz) / facing;
+      if (!(t >= 0.001 && t < near)) continue;
+      const ex = dx * t - x,
+        ey = dy * t - y,
+        ez = dz * t - z;
+      if (ex * ex + ey * ey + ez * ez > discs[i + 6]) continue;
+      near = t;
+      hit = first + i / FIELDS;
+    }
+  }
+  return hit < 0 ? null : figure.parts[hit];
+}
+// Few random paths would find the model, and a bounced key light reaches it no
+// other way. Join the first surface to the points on the body in this pass.
+function toModel({ p, n, normal, lobe }, power, planes, figure, pass) {
+  const out = [];
+  for (let k = pass; k < figure.parts.length; k += PASSES) {
+    const part = figure.parts[k],
+      dir = part.pos.clone().sub(p),
+      d2 = dir.lengthSq();
+    if (!part.area || dir.dot(normal) <= 0 || dir.dot(part.n) >= 0) continue;
+    if (blocked(planes, p, part.pos)) continue;
+    dir.divideScalar(Math.sqrt(d2));
+    if (meets(figure, p, dir, Math.sqrt(d2) - 0.12)) continue;
+    const e =
+      (((Math.max(0, dir.dot(n)) ** lobe * (lobe + 1)) / 2) * -dir.dot(part.n)) / (d2 + part.area / PI);
+    out.push({
+      p: part.pos.clone().addScaledVector(part.n, SKIN_LIFT),
+      n: part.n,
+      normal: part.n,
+      power: power
+        .clone()
+        .multiply(part.color)
+        .multiplyScalar((e * part.area * PASSES) / PI),
+      lobe: 1,
+      body: true,
+    });
+  }
+  return out;
+}
 // Follow light that has left one surface to the next, up to the point where
 // even a white room has absorbed it. Each stop is a new source in the room.
 const CHAINS = 3,
-  DEPTH = 8;
-function chain(start, power, planes, random) {
-  const out = [];
+  DEPTH = 8,
+  BODY = 3;
+function chain(start, power, planes, figure, pass, random) {
+  const out = toModel(start, power, planes, figure, pass);
   let { p, n, normal, lobe } = start;
   power = power.clone();
   for (let depth = 0; depth < DEPTH; depth++) {
@@ -171,6 +266,16 @@ function chain(start, power, planes, random) {
       const t = crossing(b, p, dir.x, dir.y, dir.z);
       if (t < near) [near, hit] = [t, b];
     }
+    const part = meets(figure, p, dir, near);
+    if (part) {
+      power.multiply(part.color);
+      n = normal = part.n;
+      lobe = 1;
+      p = part.pos.clone().addScaledVector(normal, SKIN_LIFT);
+      // The first leg to the model is in the list from the start.
+      if (depth) out.push({ p, n, normal, power: power.clone(), lobe, body: true });
+      continue;
+    }
     if (!hit) break;
     const pos = p.clone().addScaledVector(dir, near),
       local = pos.clone().sub(hit.center);
@@ -184,8 +289,8 @@ function chain(start, power, planes, random) {
     normal = behind ? hit.n.clone().negate() : hit.n;
     n = normal;
     lobe = 1;
-    p = pos.addScaledVector(normal, 0.085);
-    out.push({ p, n, normal, power: power.clone(), lobe, radiusSq: 0.25 });
+    p = pos.addScaledVector(normal, LIFT);
+    out.push({ p, n, normal, power: power.clone(), lobe });
   }
   return out;
 }
@@ -203,19 +308,26 @@ function choose(points, offset, count = 1, key = "score") {
 function reflected(lights, planes, body, target) {
   if (!lights.length) return [];
   const bins = Array.from({ length: PASSES }, () => []),
+    onBody = Array.from({ length: PASSES }, () => []),
     skin = [];
   const paths = [];
   const origins = lights.map((s) => {
     s.bounces = Array.from({ length: PASSES }, () => []);
     return Array.from({ length: PASSES }, (_, i) => sampleSource(s, i));
   });
+  const figure = bands(body);
+  // The share of the set that each of the later stops stands for.
+  const share = planes.reduce((sum, b) => sum + (b.aperture ? 0 : b.w * b.h), 0) / PASSES;
   const neck = target.clone().addScaledVector(Y, -0.6);
+  // Light off the body matters most on the jaw and neck, close to the shirt.
+  const reach = (p) => Math.min(p.distanceToSquared(target), p.distanceToSquared(neck));
   for (const b of planes) {
     if (b.aperture) continue;
     const shiny = b.finish in metals;
     // A metallic reflector can direct most of its light at the face from
     // a small part of its surface. Sample one point per annulus per pass.
-    const count = shiny ? 8 * PASSES : PASSES;
+    // A lamp may stand close to a V-flat and light it very unevenly.
+    const count = shiny ? 8 * PASSES : b.back && b.w < 4 ? 4 * PASSES : PASSES;
     const area = (b.w * b.h * (b.disc ? PI / 4 : 1)) / count;
     for (let sample = 0; sample < count; sample++) {
       const i = sample % PASSES;
@@ -240,7 +352,7 @@ function reflected(lights, planes, body, target) {
           .multiply(k < 0 ? b.back : b.color)
           .multiplyScalar((Math.abs(k) * area) / PI);
         if (power.lengthSq() <= 0) continue;
-        const p = pos.clone().addScaledVector(normal, 0.085);
+        const p = pos.clone().addScaledVector(normal, LIFT);
         const n = shiny ? incident.reflect(normal) : normal;
         // A silver or gold panel sends much of its energy into a narrow lobe.
         // Sample the rays reaching the portrait more often, compensating below.
@@ -256,7 +368,7 @@ function reflected(lights, planes, body, target) {
           normal,
           power,
           lobe: shiny ? 18 : 1,
-          radiusSq: area / PI,
+          area,
           strength,
           score,
           index,
@@ -279,12 +391,12 @@ function reflected(lights, planes, body, target) {
         .multiply(color)
         .multiplyScalar((k * area) / PI);
       if (power.lengthSq() <= 0) continue;
-      const p = pos.clone().addScaledVector(n, 0.085);
-      // Most of this light matters on the jaw and neck, close to the shirt.
-      const reach = Math.min(p.distanceToSquared(target), p.distanceToSquared(neck));
-      const score = power.length() / (0.3 + reach);
-      const path = { p, n, normal: n, power, lobe: 1, radiusSq: 0.12, body: true, score, index };
+      const p = pos.clone().addScaledVector(n, SKIN_LIFT);
+      const strength = power.length(),
+        score = strength / (1 + reach(p));
+      const path = { p, n, normal: n, power, lobe: 1, area, body: true, strength, score, index };
       skin.push(path);
+      onBody[i].push(path);
       paths.push(path);
     }
   }
@@ -292,34 +404,51 @@ function reflected(lights, planes, body, target) {
   // paths in a single preview frame. An entirely dark pass contributes zero.
   // The body has few points in each pass, at very different distances from
   // the face. Share all of them out evenly instead, or the face would flicker.
-  const spread = choose(skin, 0.5, PASSES);
+  const spread = choose(skin, 0.5, BODY * PASSES);
   for (let i = 0; i < PASSES; i++) {
     const offset = (i * 0.41421356237 + 0.39) % 1;
     const later = [];
-    for (const [k, first] of choose(bins[i], offset, CHAINS, "strength").entries())
+    for (const [k, first] of choose([...bins[i], ...onBody[i]], offset, CHAINS, "strength").entries())
       for (const stop of chain(
         first,
         first.power.clone().multiplyScalar(first.scale),
         planes,
+        figure,
+        i,
         sequence(i * CHAINS + k),
       ))
         later.push({
           ...stop,
+          area: stop.body ? Math.min(share, 0.8) : share,
           gate: first.p,
           index: first.index,
-          score: stop.power.length() / (4 + stop.p.distanceToSquared(target)),
+          score:
+            stop.power.length() / (stop.body ? 0.4 + reach(stop.p) : 4 + stop.p.distanceToSquared(target)),
         });
     paths.push(...later);
     for (const b of [
       ...choose(bins[i], offset, 2),
-      ...(spread.length ? [spread[(i * 53 + 17) % PASSES]] : []),
-      ...choose(later, (offset + 0.73) % 1),
+      ...(spread.length
+        ? Array.from({ length: BODY }, (_, k) => spread[((i * 53 + 17 + 43 * k) % PASSES) * BODY + k])
+        : []),
+      ...choose(
+        later.filter((b) => !b.body),
+        (offset + 0.73) % 1,
+      ),
+      ...choose(
+        later.filter((b) => b.body),
+        (offset + 0.19) % 1,
+      ),
     ])
       // Reuse the exact source shadow map for the first leg of this path.
       lights[b.index].bounces[i].push({
         ...b,
         gate: b.gate || b.p,
         power: b.power.clone().multiplyScalar(PASSES * b.scale),
+        // One path speaks for the others that were passed over. Spread its
+        // light over all of their surface, or it burns a spot into a corner.
+        // Closer than two inches, one bright patch would show as a speck.
+        area: b.gate ? b.area : clamp(b.area * b.scale, b.body ? 0.08 : b.area, Math.max(share, b.area)),
       });
   }
   // A single meter position can afford the entire quadrature.
@@ -331,13 +460,17 @@ function body(s) {
     scale = modelScale(m),
     q = rotate(m),
     origin = at(m);
-  const colors = { skin: tint(m.skin), suit: tint(m.suit), hair: tint(m.hair) };
+  const colors = {
+    skin: reflects(m.skin, sheens.skin),
+    suit: reflects(m.suit, sheens.suit),
+    hair: reflects(m.hair, sheens.panel),
+  };
   const { points, area } = patches(m, 8, PASSES);
-  return points.map(({ p, n, part }) => ({
+  return points.map(({ p, n, part, hidden }) => ({
     pos: p.clone().multiplyScalar(scale).applyQuaternion(q).add(origin),
     n: n.clone().applyQuaternion(q),
     color: colors[part],
-    area: area * scale * scale,
+    area: hidden ? 0 : area * scale * scale,
   }));
 }
 export function illuminate(s) {
@@ -390,7 +523,7 @@ function incident(sources, bounces, planes, target, view) {
     dir.normalize();
     const k = (Math.max(0, dir.dot(b.n)) ** b.lobe * (b.lobe + 1)) / 2;
     if (k && dir.dot(b.normal) > 0 && !blocked(planes, b.p, target))
-      sum.addScaledVector(b.power, (response(dir) * k) / (d2 + b.radiusSq));
+      sum.addScaledVector(b.power, (response(dir) * k) / (d2 + b.area / PI));
   }
   return sum.dot(luma);
 }

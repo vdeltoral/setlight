@@ -4,14 +4,14 @@
 // same points on the light and in the lens, so nothing shimmers. See glideFrame.
 // Successive passes average into true soft shadows and bounced light.
 import * as THREE from "three";
-import { emissionGLSL, minDistanceSq, sampleSource, spots, PASSES } from "./emitters.js";
+import { emissionGLSL, minDistanceSq, sampleSource, spots, LIFT, SKIN_LIFT, PASSES } from "./emitters.js";
 export { PASSES };
 
 export const LAYER = { view: 0, caster: 1, fixture: 2, fine: 3, coarse: 4, set: 5 }; // set: seen only in the room view
 export const MAT = { plain: 1, skin: 2, suit: 3, hair: 4, eye: 5, paper: 6, floor: 7 };
 const HEAD_MAP = 768,
   WIDE_MAP = 1280,
-  BOUNCE_MAP = 384;
+  BOUNCE_MAP = 640;
 
 const quadVert = `out vec2 uv0; void main(){ uv0 = position.xy*.5+.5; gl_Position = vec4(position.xy,0.,1.); }`;
 
@@ -239,6 +239,7 @@ const lightMaterial = new THREE.ShaderMaterial({
     bounceNormal: { value: new THREE.Vector3() },
     origin: { value: new THREE.Vector3() },
     radiusSq: { value: 0 },
+    lift: { value: 0 },
     texelAngle: { value: 0 },
     soft: { value: 2 },
     cell: { value: 0 },
@@ -260,7 +261,7 @@ const lightMaterial = new THREE.ShaderMaterial({
     uniform vec3 lp,lf,lr,lu,intensity,eye,eyes[2],eyeForward,skinTone,patchPos[4],patchNor[4];
     uniform vec2 cone,projectionShift,turn;
     uniform float lobe, soft, cell, goboScale, grid;
-    uniform vec3 origin, gate, bounceNormal; uniform float radiusSq, texelAngle;
+    uniform vec3 origin, gate, bounceNormal; uniform float radiusSq, lift, texelAngle;
     ${emissionGLSL}
     ${frameGLSL}
     const float PI = 3.14159265;
@@ -452,7 +453,9 @@ const lightMaterial = new THREE.ShaderMaterial({
       if(p.w < .5) discard;
       vec4 nr = texture(gNor,uv0), al = texture(gAlb,uv0);
       if(al.a < 0.) discard;
-      vec3 P = p.xyz, N = nr.xyz, L = lp-P;
+      // A bounce point is drawn from just above its surface. Its light leaves the
+      // surface itself, which matters in a gap as narrow as an armpit.
+      vec3 P = p.xyz, N = nr.xyz, L = (kind==3 ? lp-lift*bounceNormal : lp)-P;
       float d2 = dot(L,L);
       L /= max(sqrt(d2),.0001);
       float nl = dot(N,L), cl = dot(-L,lf), wide = cell/sqrt(max(d2,.01));
@@ -476,7 +479,10 @@ const lightMaterial = new THREE.ShaderMaterial({
         if(open<=0.) discard;
         // A finite patch approaches a disc in the near field.
         float e = open/9.*pow(cl,lobe)*(lobe+1.)*.5 / (d2+radiusSq);
-        o = vec4(reflectance(N,V,L,nl,al,nr.a,p.w,0.)*intensity*e*nl,0.);
+        // Right beside its own source, a point on the skin has no direction to
+        // light it from. Leave that out, or a crease shows a bright dot.
+        if(lift<.05) e *= smoothstep(.0009,.0036,d2);
+        o = vec4(reflectance(N,V,L,nl,al,nr.a,p.w,sqrt(radiusSq/(d2+radiusSq)))*intensity*e*nl,0.);
         return;
       }
       float e = arrive(P,N);
@@ -1088,7 +1094,8 @@ export class Engine {
     u.mapA.value = this.wide.texture;
     u.mA.value.copy(u.mB.value);
     u.gate.value.copy(b.gate);
-    u.radiusSq.value = b.radiusSq;
+    u.radiusSq.value = b.area / Math.PI;
+    u.lift.value = b.body ? SKIN_LIFT : LIFT;
     u.bounceNormal.value.copy(b.normal);
     u.lp.value.copy(b.p);
     u.lf.value.copy(b.n);

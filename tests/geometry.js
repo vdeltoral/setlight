@@ -11,6 +11,8 @@ import {
   presets,
   at,
   axes,
+  rotate,
+  modelScale,
   frame,
   sensors,
   poses,
@@ -35,11 +37,19 @@ import {
   paperGap,
   depthOfField,
 } from "../src/setup.js";
-import { POSES, loadFigure } from "../src/figure.js";
+import { POSES, loadFigure, patches } from "../src/figure.js";
 import { Studio } from "../src/studio.js";
 import { loadSetup, encodeSetup, decodeSetup } from "../src/files.js";
 import { illuminate, meteredEV } from "../src/light.js";
-import { fullReading, setFullReading, source, sampleSource, directSignal, PASSES } from "../src/emitters.js";
+import {
+  fullReading,
+  setFullReading,
+  source,
+  sampleSource,
+  directSignal,
+  SKIN_LIFT,
+  PASSES,
+} from "../src/emitters.js";
 
 function camera(c) {
   const { aspect, fov } = optics(c);
@@ -722,6 +732,48 @@ test("Clothing colours the light that the body reflects", () => {
   const red = cast();
   s.model.suit = "#2020c0";
   assert.ok(red > 2 * cast());
+});
+test("Skin under the edge of the suit reflects no light", () => {
+  const s = setup("single"),
+    { points } = patches(s.model, 8, PASSES),
+    under = points.filter((q) => q.hidden);
+  assert.ok(under.length > 0 && under.length < points.length / 4);
+  assert.ok(under.every((q) => q.part !== "suit"));
+  const lit = illuminate(s).bounces.filter((b) => b.body && !b.gate),
+    q = rotate(s.model),
+    scale = modelScale(s.model);
+  for (const { p } of under) {
+    const world = p.clone().multiplyScalar(scale).applyQuaternion(q).add(at(s.model));
+    assert.ok(!lit.some((b) => b.p.clone().addScaledVector(b.n, -SKIN_LIFT).distanceTo(world) < 1e-6));
+  }
+});
+test("Light that has bounced once also reaches the model and takes its colour", () => {
+  const s = roomExample("white");
+  const cast = (suit) => {
+    s.model.suit = suit;
+    const sum = illuminate(s)
+      .bounces.filter((b) => b.body && b.gate)
+      .reduce((v, b) => v.add(b.power), V());
+    return sum.x / sum.z;
+  };
+  assert.ok(cast("#c02020") > 1.5 * cast("#2020c0"));
+});
+test("A black V-flat still returns the few percent that its surface reflects", () => {
+  const s = setup("single");
+  s.paper.visible = false;
+  s.gear.length = 1;
+  add(s, "flat");
+  const flat = s.gear.at(-1);
+  Object.assign(flat, { x: 3.5, z: 6, open: 180 });
+  aimAt(flat, at(s.gear[0]).setY(flat.y));
+  const total = (finish) => {
+    flat.finish = finish;
+    return illuminate(s)
+      .bounces.filter((b) => !b.body && !b.gate && Math.abs(b.normal.y) < 0.5)
+      .reduce((sum, b) => sum + b.power.y, 0);
+  };
+  const share = total("black") / total("white");
+  assert.ok(share > 0.02 && share < 0.12, "black returns " + share + " of white");
 });
 test("Daylight comes from windows, respects shutter time, and stops at closed doors", () => {
   const s = roomExample("loft");

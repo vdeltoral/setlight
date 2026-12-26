@@ -21,6 +21,10 @@ const { smoothstep } = MathUtils;
 const PI = Math.PI,
   tau = 2 * PI;
 export const PASSES = 128;
+// Bounced light starts this far above its surface, which must not shade itself.
+// On the model it stays low enough to fit between an arm and the chest.
+export const LIFT = 0.085,
+  SKIN_LIFT = 0.03;
 const RINGS = 32;
 const luma = V(0.2126, 0.7152, 0.0722);
 

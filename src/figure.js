@@ -272,6 +272,43 @@ const covered = ({ neck, sleeve }, x, y, z) => {
       : neck + Math.min(0.17, 1.2 * x * x) + 0.095 * (1 - THREE.MathUtils.smoothstep(z, -0.2, 0.1));
   return y < collar && y > sleeve;
 };
+// The skin carries on a little way under the edge of the suit. No light gets
+// there, so find the points with fabric within three quarters of an inch.
+const FABRIC = 0.062;
+function hidden(points, { index }, position) {
+  const p = position.array,
+    { array } = index;
+  const under = points.filter((q) => q.part !== "suit"),
+    side = V(),
+    a = V(),
+    b = V(),
+    c = V(),
+    out = V();
+  for (let t = 0; t < array.length; t += 3) {
+    const i = 3 * array[t],
+      x = p[i],
+      y = p[i + 1],
+      z = p[i + 2];
+    for (const q of under) {
+      if (q.hidden || Math.abs(x - q.p.x) > 0.2 || Math.abs(y - q.p.y) > 0.2 || Math.abs(z - q.p.z) > 0.2)
+        continue;
+      // Möller-Trumbore, from the point straight out.
+      a.set(x, y, z);
+      b.fromArray(p, 3 * array[t + 1]).sub(a);
+      c.fromArray(p, 3 * array[t + 2]).sub(a);
+      side.crossVectors(q.n, c);
+      const det = b.dot(side);
+      if (Math.abs(det) < 1e-12) continue;
+      out.copy(q.p).sub(a);
+      const u = out.dot(side) / det;
+      if (u < 0 || u > 1) continue;
+      out.cross(b);
+      const v = q.n.dot(out) / det,
+        far = c.dot(out) / det;
+      if (v >= 0 && u + v <= 1 && far > 0 && far < FABRIC) q.hidden = true;
+    }
+  }
+}
 // Spread points over the surface by area for the light it reflects. The
 // result only changes with the model's appearance, not its position.
 let cache = {};
@@ -306,8 +343,9 @@ export function patches(model, bands, each) {
     let part = ["skin", "suit", "hair"][parts.findIndex((g) => g.index === index)];
     const v = index.getX(t);
     if (part === "skin" && shirt && covered(shirt, rest.getX(v), rest.getY(v), rest.getZ(v))) part = "suit";
-    points.push({ p, n, part });
+    points.push({ p, n, part, hidden: false });
   }
+  hidden(points, parts[1], pos);
   // Sort into bands by height and shuffle each band. Every pass then draws
   // one point from the legs, one from the chest and so on.
   points.sort((a, b) => a.p.y - b.p.y);
