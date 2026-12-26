@@ -1,5 +1,5 @@
-// Progressive light simulation. Each pass picks one point on the light and one
-// or two bounce points, draws a hard shadow map from each, and adds the result.
+// Progressive light simulation. Each pass picks one point on the light and up
+// to four bounce points, draws a hard shadow map from each, and adds the result.
 // Successive passes average into true soft shadows and bounced light.
 import * as THREE from "three";
 import { emissionGLSL, minDistanceSq, sampleSource, PASSES } from "./emitters.js";
@@ -13,6 +13,12 @@ const HEAD_MAP = 768,
 
 const quadVert = `out vec2 uv0; void main(){ uv0 = position.xy*.5+.5; gl_Position = vec4(position.xy,0.,1.); }`;
 
+// A steady tangent frame around a normal (Duff et al. 2017).
+const frameGLSL = `
+  void frame(vec3 n, out vec3 t, out vec3 b){
+    float s = n.z >= 0. ? 1. : -1., a = -1./(s+n.z), c = n.x*n.y*a;
+    t = vec3(1.+s*n.x*n.x*a, s*c, -s*n.x); b = vec3(c, s+n.y*n.y*a, -n.y);
+  }`;
 const bend = `vec4 world(){return modelMatrix * vec4(position,1.0);}`;
 export function surface({
   color = 0x888888,
@@ -37,6 +43,9 @@ export function surface({
       gobo: { value: 0 },
       goboScale: { value: 1 },
       focus: { value: 1 },
+      bright: { value: new THREE.Vector4(0, 0, 1, 0) },
+      level: { value: 1 },
+      extent: { value: new THREE.Vector2(1, 1) },
       hairStyle: { value: hairStyle },
       ...shared,
     },
@@ -54,8 +63,9 @@ export function surface({
       uniform vec3 color, glow; uniform float id, rough, spec, hairStyle;
       uniform vec3 eyes[2], eyeForward;
       uniform bool emitting, reflection; uniform int kind, gobo;
-      uniform vec2 cone; uniform float goboScale, focus;
+      uniform vec2 cone, extent; uniform float goboScale, focus, level; uniform vec4 bright;
       ${emissionGLSL}
+      ${frameGLSL}
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       vec3 grain(vec3 p){
         p = fract(p*vec3(.1031,.11369,.13787));
@@ -73,7 +83,8 @@ export function surface({
         vec3 c = color; float r = rough, s = spec, materialId = id;
         if(emitting && gl_FrontFacing){
           vec3 dir = normalize(viewLocal);
-          float k = distribution(dir.z, cone, kind) / max(dir.z, .0001);
+          float k = distribution(dir.z, dir.y, cone, kind) / max(dir.z, .0001);
+          k *= level*brightness(bright, local.xy/extent);
           if(gobo > 0 && k > 0.) k *= cookie(gobo, (dir.xy/dir.z + local.xy/focus)*goboScale);
           c = glow*k; s = -1.;
         }
@@ -120,7 +131,15 @@ export function surface({
         if(id == ${MAT.hair}.){
           vec3 h=wp-.5*(eyes[0]+eyes[1]);
           vec3 right=normalize(eyes[0]-eyes[1]);
-          float x=dot(h,right), y=dot(h,cross(eyeForward,right)), z=dot(h,eyeForward);
+          vec3 above=cross(eyeForward,right);
+          float x=dot(h,right), y=dot(h,above), z=dot(h,eyeForward);
+          // The strands run along the lines where the pattern below is constant:
+          // back to the bun, or down from the parting. Curls run every way.
+          vec3 across = hairStyle==1. ? (z+.19)*right-x*eyeForward : x*above-(y-.08)*right+.08*dot(h,h)*eyeForward;
+          if(hairStyle==2.) across = texture3DNoise(local*21.);
+          vec3 strandDir = cross(across,n), t, b;
+          frame(n,t,b);
+          s = atan(dot(strandDir,b),dot(strandDir,t))/6.2831853+.5;
           if(y>.06 || z<-.05 || hairStyle>0.){
             float strand=atan(y-.08,x)*38.+z*3.;
             if(hairStyle==1.)strand=atan(x,z+.19)*68.+sin(8.*y+4.*x)+2.*y;
@@ -195,6 +214,9 @@ const lightMaterial = new THREE.ShaderMaterial({
     gAlb: { value: null },
     mapA: { value: null },
     mapB: { value: null },
+    clip: { value: new THREE.Matrix4() },
+    turn: { value: new THREE.Vector2() },
+    gate: { value: new THREE.Vector3() },
     mA: { value: new THREE.Matrix4() },
     mB: { value: new THREE.Matrix4() },
     useA: { value: 0 },
@@ -209,7 +231,6 @@ const lightMaterial = new THREE.ShaderMaterial({
     origin: { value: new THREE.Vector3() },
     radiusSq: { value: 0 },
     texelAngle: { value: 0 },
-    cloth: { value: false },
     soft: { value: 2 },
     cone: { value: new THREE.Vector2() },
     gobo: { value: 0 },
@@ -219,12 +240,13 @@ const lightMaterial = new THREE.ShaderMaterial({
   },
   vertexShader: quadVert,
   fragmentShader: `
-    out vec4 o; in vec2 uv0; uniform sampler2D gPos,gNor,gAlb,mapA,mapB; uniform mat4 mA,mB; uniform int kind, gobo, useA;
+    out vec4 o; in vec2 uv0; uniform sampler2D gPos,gNor,gAlb,mapA,mapB; uniform mat4 mA,mB,clip; uniform int kind, gobo, useA;
     uniform vec3 lp,lf,lr,lu,intensity,eye;
-    uniform vec2 cone,projectionShift;
+    uniform vec2 cone,projectionShift,turn;
     uniform float lobe, soft, goboScale;
-    uniform vec3 origin, bounceNormal; uniform float radiusSq, texelAngle; uniform bool cloth;
+    uniform vec3 origin, gate, bounceNormal; uniform float radiusSq, texelAngle;
     ${emissionGLSL}
+    ${frameGLSL}
     const float PI = 3.14159265;
 
     // Height-correlated Smith masking and GGX distribution. The specular
@@ -235,7 +257,25 @@ const lightMaterial = new THREE.ShaderMaterial({
       float vis = nl*sqrt(nv*nv*(1.-a2)+a2) + nv*sqrt(nl*nl*(1.-a2)+a2);
       return .5*a2/(PI*f*f*max(vis,.00001));
     }
+    float lobeAt(float x, float w){ return exp(-.5*x*x/(w*w))/(w*2.5066283); }
+    // Marschner's fibre model. A strand reflects light into a cone around its
+    // length: a white highlight, and a broader one tinted by the pigment.
+    vec3 strands(vec3 n, vec3 v, vec3 l, vec4 al, float r){
+      vec3 t, b;
+      frame(n,t,b);
+      float a = (al.a-.5)*6.2831853;
+      vec3 T = cos(a)*t+sin(a)*b;
+      float sl = clamp(dot(T,l),-1.,1.), sv = clamp(dot(T,v),-1.,1.);
+      float tl = asin(sl), tv = asin(sv), along = .5*(tl+tv)+1.7*(r-.52), cd = cos(.5*(tl-tv));
+      vec3 lp = l-sl*T, vp = v-sv*T;
+      float around = sqrt(clamp(.5+.5*dot(lp,vp)/sqrt(max(dot(lp,lp)*dot(vp,vp),1e-5)),0.,1.));
+      float f = .046+.954*pow(1.-clamp(cd*around,0.,1.),5.);
+      vec3 pigment = pow(al.rgb,vec3(.4/max(cd,.3)));
+      vec3 shine = vec3(f*around*.14*lobeAt(along-.06,.13)) + pigment*.05*around*lobeAt(along+.1,.26);
+      return al.rgb*(.85/PI) + shine/max(cd*cd,.2);
+    }
     vec3 reflectance(vec3 n, vec3 v, vec3 l, float nl, vec4 al, float r, float id){
+      if(id == ${MAT.hair}.) return strands(n,v,l,al,r);
       vec3 h = normalize(l+v);
       float nh = clamp(dot(n,h),0.,1.), nv = max(dot(n,v),.001);
       float f = al.a + (1.-al.a)*pow(1.-clamp(dot(v,h),0.,1.),5.);
@@ -254,6 +294,64 @@ const lightMaterial = new THREE.ShaderMaterial({
       coverage = 1.-smoothstep(.67,.99,edge);
       return distance(p,from)-texture(m,s.xy*.5+.5).r;
     }
+    // Light from the sampled point that reaches a surface, per unit intensity.
+    float arrive(vec3 P, vec3 N){
+      vec3 L = lp-P;
+      float d2 = dot(L,L);
+      L /= max(sqrt(d2),.0001);
+      float nl = dot(N,L), cl = dot(-L,lf);
+      if(cl<=0. || nl<=0.) return 0.;
+      float e = distribution(cl,-L.y,cone,kind) / max(d2,${minDistanceSq});
+      if(gobo>0 && e>0.)
+        e *= cookie(gobo, (vec2(dot(-L,lr),dot(-L,lu))/cl+projectionShift)*goboScale);
+      if(e<=0.) return 0.;
+      // Blend over the edge of the face map so the change in shadow
+      // resolution never draws a line across the model's neck.
+      float slope = sqrt(max(0.,1.-nl*nl)), visible = 0., coverage = 0.;
+      if(useA==1){
+        float gap = depthGap(mapA,mA,lp,P+N*(.001+.0015*slope),coverage);
+        if(gap<=.0018) visible = coverage;
+      }
+      if(coverage<1.){
+        // At the far side of a room one window-map texel can span
+        // several inches. Scale the normal bias with its footprint.
+        float bias = .003 + .65*slope*sqrt(d2)*cl*texelAngle;
+        float unused;
+        if(depthGap(mapB,mB,lp,P+N*bias,unused)<=.006) visible += 1.-coverage;
+      }
+      return e*visible*nl;
+    }
+    // Skin hands on part of the light that lands a few millimetres away, red
+    // the farthest. Each pass picks such points from Burley's diffusion
+    // profile, so an edge of shadow turns soft and warm instead of grey.
+    // The lengths are in feet: 1.6, 0.65 and 0.42 mm.
+    vec3 scatter(vec3 P, vec3 N, float here){
+      const vec3 len = vec3(.00525,.00213,.00138);
+      // Rotate one even sequence by a random amount per pixel (PCG2D).
+      uvec2 h = uvec2(gl_FragCoord.xy)*1664525u+1013904223u;
+      h.x += h.y*1664525u; h.y += h.x*1664525u; h ^= h>>16u;
+      h.x += h.y*1664525u; h.y += h.x*1664525u; h ^= h>>16u;
+      vec3 t, b, sum = vec3(0.);
+      frame(N,t,b);
+      // One point at the reach of each colour, weighted for all three.
+      for(int j=0; j<3; j++){
+        vec2 u = fract(turn+vec2(h)/4294967296.+float(j)*vec2(.6287067,.3333333));
+        float d = len[j];
+        float r = u.x<.25 ? -d*log(1.-u.x*3.996) : -3.*d*log(1.-(u.x-.25)*1.332);
+        r = min(r,.06);
+        vec3 pdf = (exp(-r/len)+exp(-r/(3.*len)))/len;
+        vec3 weight = pdf/(pdf.r+pdf.g+pdf.b);
+        float a = u.y*6.2831853;
+        vec3 Q = P+r*(cos(a)*t+sin(a)*b);
+        vec4 q = clip*vec4(Q,1.);
+        vec2 uv = q.xy/q.w*.5+.5;
+        vec4 S = texture(gPos,uv);
+        bool off = any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.)));
+        sum += weight*(off || S.w!=${MAT.skin}. || distance(S.xyz,Q)>.6*r+.004
+          ? here : arrive(S.xyz,texture(gNor,uv).xyz));
+      }
+      return sum;
+    }
     void main(){
       vec4 p = texture(gPos,uv0);
       if(p.w < .5) discard;
@@ -264,13 +362,12 @@ const lightMaterial = new THREE.ShaderMaterial({
       L /= max(sqrt(d2),.0001);
       float nl = dot(N,L), cl = dot(-L,lf);
       bool skin = p.w == ${MAT.skin}.;
-      if(cl<=0. || (nl<=0. && (!skin || useA==0))) discard;
+      if(cl<=0. || (nl<=0. && (!skin || kind==3))) discard;
       vec3 V = normalize(eye-P);
-      float e;
       float coverage = 0.;
       if(kind == 3){
         if(dot(-L,bounceNormal)<=0.) discard;
-        if(!cloth && depthGap(mapA,mA,origin,lp,coverage)>.025) discard;
+        if(depthGap(mapA,mA,origin,gate,coverage)>.025) discard;
         vec3 Q = P+N*.035-lp;
         float dq = length(Q);
         Q /= max(dq,.0001);
@@ -282,40 +379,32 @@ const lightMaterial = new THREE.ShaderMaterial({
           open += texture(mapB,c+vec2(j%3-1,j/3-1)*soft/float(${BOUNCE_MAP})).r < dq-.045-.01*soft ? 0. : 1.;
         if(open<=0.) discard;
         // A finite patch approaches a disc in the near field.
-        e = open/9.*pow(cl,lobe)*(lobe+1.)*.5 / (d2+radiusSq);
-      } else {
-        e = distribution(cl,cone,kind) / max(d2,${minDistanceSq});
-        if(gobo>0 && e>0.)
-          e *= cookie(gobo, (vec2(dot(-L,lr),dot(-L,lu))/cl+projectionShift)*goboScale);
-        if(e<=0.) discard;
-        if(nl<=0.){
+        float e = open/9.*pow(cl,lobe)*(lobe+1.)*.5 / (d2+radiusSq);
+        o = vec4(reflectance(N,V,L,nl,al,nr.a,p.w)*intensity*e*nl,0.);
+        return;
+      }
+      float e = arrive(P,N);
+      vec3 light = vec3(0.);
+      if(e>0.){
+        light = reflectance(N,V,L,nl,al,nr.a,p.w)*e;
+        // Scattering replaces the diffuse part, and leaves the shine sharp.
+        if(skin) light -= al.rgb*(e*(1.-al.a)/PI);
+      }
+      if(skin){
+        light += al.rgb*((1.-al.a)/PI)*scatter(P,N,e);
+        if(nl<0. && useA==1){
           // The entry depth on the light-facing side estimates how far
           // light travelled through thin tissue. Distances are in feet.
           float path = depthGap(mapA,mA,lp,P,coverage);
-          if(coverage<=0. || path<=0. || path>.085) discard;
-          vec3 transmission = vec3(.36,.12,.055)*exp(-path*vec3(57.,135.,210.));
-          o = vec4(al.rgb*transmission*intensity*e*coverage*(.18+.82*abs(nl))/PI,0.);
-          return;
+          if(coverage>0. && path>0. && path<.04){
+            float through = distribution(cl,-L.y,cone,kind) / max(d2,${minDistanceSq});
+            if(gobo>0) through *= cookie(gobo, (vec2(dot(-L,lr),dot(-L,lu))/cl+projectionShift)*goboScale);
+            vec3 transmission = vec3(.36,.12,.055)*exp(-path*vec3(150.,400.,620.));
+            light += al.rgb*transmission*(through*coverage*smoothstep(0.,.2,-nl)*(.18-.82*nl)/PI);
+          }
         }
-        // Blend over the edge of the face map so the change in shadow
-        // resolution never draws a line across the model's neck.
-        float slope = sqrt(max(0.,1.-nl*nl)), visible = 0.;
-        if(useA==1){
-          float gap = depthGap(mapA,mA,lp,P+N*(.001+.0015*slope),coverage);
-          if(gap<=.0018) visible = coverage;
-        }
-        if(coverage<1.){
-          // At the far side of a room one window-map texel can span
-          // several inches. Scale the normal bias with its footprint.
-          float bias = .003 + .65*slope*sqrt(d2)*cl*texelAngle;
-          float unused;
-          if(depthGap(mapB,mB,lp,P+N*bias,unused)<=.006) visible += 1.-coverage;
-        }
-        if(visible<=0.) discard;
-        e *= visible;
       }
-      vec3 brdf = reflectance(N,V,L,nl,al,nr.a,p.w);
-      o = vec4(brdf*intensity*e*nl,0.);
+      o = vec4(max(light,vec3(0.))*intensity,0.);
     }`,
 });
 
@@ -412,8 +501,9 @@ const showMaterial = new THREE.ShaderMaterial({
       if(v>.6 && v<.7) return vec3(.95,.55,.68);
       return vec3(v);
     }
-    // Anchor 18% reflectance at 18% display-linear before encoding sRGB.
-    vec3 curve(vec3 x){ x *= .725; return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
+    // A camera's standard profile: 18% grey stays at 18%, shadows hold detail
+    // for five stops below it, and white clips about 3.6 stops above.
+    vec3 curve(vec3 x){ x = pow(max(x,vec3(0.)),vec3(1.25)); return min(1.25*x/(x+.69695),vec3(1.)); }
     vec3 srgb(vec3 c){ return mix(c*12.92, 1.055*pow(c,vec3(1./2.4))-.055, step(.0031308,c)); }
     void main(){
       vec3 linear = min(texture(sum,uv0).rgb * scale * balance, vec3(64.));
@@ -606,6 +696,7 @@ export class Engine {
       u.gNor.value = v.g.textures[1];
       u.gAlb.value = v.g.textures[2];
       u.eye.value.copy(v.eye);
+      u.clip.value.copy(v.clip);
       r.setRenderTarget(v.sum);
       r.render(this.quadScene, this.quadCam);
     }
@@ -662,6 +753,7 @@ export class Engine {
       r.setClearColor(0x000000, 0);
       r.clear();
       r.render(this.scene, c);
+      v.clip = new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
       c.position.copy(center);
       c.clearViewOffset();
       c.updateMatrixWorld();
@@ -676,6 +768,8 @@ export class Engine {
       // Advance around the same sequence during drags instead of replaying
       // the same two hard shadows on every input event.
       const i = start + k;
+      // Keep this sequence apart from the one that picks points on the light.
+      u.turn.value.set((i * 0.8566748838545029) % 1, (i * 0.733891856627126) % 1);
       for (const s of this.sources) {
         const q = sampleSource(s, i);
         if (!q) continue;
@@ -694,7 +788,7 @@ export class Engine {
         }
         u.cone.value.set(...(s.cone || [0, 0]));
         u.texelAngle.value = (2 * Math.tan(THREE.MathUtils.degToRad(s.spread / 2))) / WIDE_MAP;
-        u.intensity.value.copy(q.intensity);
+        u.intensity.value.copy(s.intensity).multiplyScalar(q.weight);
         const toHead = headCenter ? headCenter.distanceTo(q.position) : 0;
         u.useA.value = headCenter && toHead > headRadius * 1.2 ? 1 : 0;
         if (u.useA.value) {
@@ -730,7 +824,7 @@ export class Engine {
           u.origin.value.copy(q.position);
           u.mapA.value = this.wide.texture;
           u.mA.value.copy(u.mB.value);
-          u.cloth.value = b.cloth;
+          u.gate.value.copy(b.gate);
           u.radiusSq.value = b.radiusSq;
           u.bounceNormal.value.copy(b.normal);
           u.lp.value.copy(b.p);
@@ -738,7 +832,7 @@ export class Engine {
           u.lr.value.copy(b.r);
           u.lu.value.copy(b.u);
           u.lobe.value = b.lobe || 1;
-          u.intensity.value.copy(b.power).multiplyScalar(0.5);
+          u.intensity.value.copy(b.power);
           const d = domeMaterial.uniforms;
           d.right.value.copy(b.r);
           d.up.value.copy(b.u);

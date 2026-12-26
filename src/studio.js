@@ -2,7 +2,7 @@ import * as T from "three";
 import { LAYER as L, MAT, surface } from "./engine.js";
 import { at, axes, rotate, Y, V, dimensions, rad, temperature, energy, face, modelScale } from "./setup.js";
 import { walls, panes, back } from "./spaces.js";
-import { POSES, figure, hairVolume } from "./figure.js";
+import { POSES, figure, garments, hairVolume } from "./figure.js";
 const FX = [L.view, L.fixture],
   PROP = [L.view, L.caster],
   SET = [L.set],
@@ -110,8 +110,8 @@ function garment(m, o) {
   // Define the collar and sleeves in rest coordinates, independent of pose.
   const uniforms = {
     fabric: { value: new T.Color(o.suit) },
-    neck: { value: o.outfit === "roll" ? 4.86 : 4.56 },
-    sleeve: { value: o.outfit === "roll" ? 2.94 : 4.09 },
+    neck: { value: garments[o.outfit].neck },
+    sleeve: { value: garments[o.outfit].sleeve },
   };
   const fn = `
     varying vec3 restPoint;
@@ -518,6 +518,9 @@ export class Studio {
       u.gobo.value = light.gobo || 0;
       u.goboScale.value = light.goboScale || 1;
       u.focus.value = light.focus || 1;
+      u.bright.value.set(...(light.bright || [0, 0, 1, 0]));
+      u.level.value = light.level || 1;
+      u.extent.value.set(...(light.extent || [1, 1]));
     }
     for (const [id, part] of this.parts) {
       const { panel } = part.userData;

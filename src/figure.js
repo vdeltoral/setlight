@@ -206,6 +206,61 @@ export function figure(model) {
   return { ...base, parts, whole, low: geometry(base.low, true), custom: true, mid };
 }
 
+// The parts of the skin mesh that a shirt covers, in rest coordinates.
+export const garments = { crew: { neck: 4.56, sleeve: 4.09 }, roll: { neck: 4.86, sleeve: 2.94 } };
+const covered = ({ neck, sleeve }, x, y, z) => {
+  const collar =
+    neck > 4.8
+      ? neck
+      : neck + Math.min(0.17, 1.2 * x * x) + 0.095 * (1 - THREE.MathUtils.smoothstep(z, -0.2, 0.1));
+  return y < collar && y > sleeve;
+};
+// Spread points over the surface by area for the light it reflects. The
+// result only changes with the model's appearance, not its position.
+let cache = {};
+export function patches(model, bands, each) {
+  const { pose, face, build, hairstyle, outfit } = model;
+  const count = bands * each;
+  const key = [pose, face, build, hairstyle, outfit, bands, each].join();
+  if (cache.key === key) return cache;
+  const { parts } = figure(model),
+    rest = POSES.stand.whole.attributes.position,
+    shirt = garments[outfit];
+  const pos = parts[0].attributes.position,
+    corner = [V(), V(), V()],
+    side = V();
+  const read = (index, t) => corner.map((v, k) => v.fromBufferAttribute(pos, index.getX(t + k)));
+  const areas = [];
+  let total = 0;
+  for (const { index } of parts.slice(0, 3))
+    for (let t = 0; t < index.count; t += 3) {
+      const [a, b, c] = read(index, t);
+      total += b.sub(a).cross(side.copy(c).sub(a)).length() / 2;
+      areas.push({ index, t, limit: total });
+    }
+  const points = [];
+  let at = 0;
+  for (let i = 0; i < count; i++) {
+    while (at < areas.length - 1 && areas[at].limit < ((i + 0.5) / count) * total) at++;
+    const { index, t } = areas[at],
+      [a, b, c] = read(index, t);
+    const p = a.clone().add(b).add(c).divideScalar(3),
+      n = b.clone().sub(a).cross(side.copy(c).sub(a)).normalize();
+    let part = ["skin", "suit", "hair"][parts.findIndex((g) => g.index === index)];
+    const v = index.getX(t);
+    if (part === "skin" && shirt && covered(shirt, rest.getX(v), rest.getY(v), rest.getZ(v))) part = "suit";
+    points.push({ p, n, part });
+  }
+  // Sort into bands by height and shuffle each band. Every pass then draws
+  // one point from the legs, one from the chest and so on.
+  points.sort((a, b) => a.p.y - b.p.y);
+  const mixed = points.map((_, i) => {
+    const band = Math.floor(i / each);
+    return points[band * each + (((i % each) * 53 + band * 29) % each)];
+  });
+  return (cache = { key, points: mixed, area: total / count });
+}
+
 // The additional hair volume follows the same local axes as the eyes.
 export function hairVolume(p, style) {
   const verts = [],

@@ -7,6 +7,8 @@ import {
   dimensions,
   exposure,
   face,
+  modelScale,
+  rotate,
   meterAperture,
   V,
   Y,
@@ -14,12 +16,16 @@ import {
 } from "./setup.js";
 import { walls, back } from "./spaces.js";
 import { finishes } from "./studio.js";
+import { patches } from "./figure.js";
 import { PASSES, source, daylight, sampleSource, directSignal } from "./emitters.js";
 const PI = Math.PI;
+const luma = V(0.2126, 0.7152, 0.0722);
 const tint = (hex) => {
   const c = new Color(hex);
   return V(c.r, c.g, c.b);
 };
+// Metallised fabric returns more light than its photographed colour suggests.
+const metals = { silver: V(0.8, 0.81, 0.82), gold: V(0.86, 0.56, 0.2) };
 // Sample both leaves of a hinged flat independently. Panel coordinates are
 // also used for testing visibility between a source and a bounce point.
 function surfaces(s, panels) {
@@ -32,7 +38,7 @@ function surfaces(s, panels) {
       u: n.clone().cross(r),
       w,
       h,
-      color: tint(color),
+      color: metals[finish] || tint(color),
       finish,
       disc,
       back: back && tint(back),
@@ -64,19 +70,10 @@ function surfaces(s, panels) {
     } else if (o.type === "flag") plane(at(o), n, r, 3, 4, finishes.black, "black");
     else plane(at(o), n, r, o.size / 12, o.size / 12, finishes[o.finish], o.finish, true);
   }
-  // A small patch across the upper chest approximates the light the fabric
-  // returns to the underside of the face. The mesh handles its own shadows.
-  const torso = axes(s.model);
-  const normal = torso.forward.clone().addScaledVector(Y, 0.74).normalize();
-  const chest = face(s)
-    .addScaledVector(Y, (-0.89 * s.model.height) / 5.83)
-    .addScaledVector(torso.forward, 0.09);
-  plane(chest, normal, torso.right, 1.12, 0.68, s.model.suit);
-  out.at(-1).cloth = true;
   const p = s.paper;
   if (p.visible) {
     const { right, forward } = axes(p);
-    plane(at(p).setY(p.y / 2), forward, right, p.width, p.y, p.color);
+    plane(at(p).setY(p.y / 2), forward, right, p.width, p.y, p.color, "white", false, p.color);
     plane(
       at(p)
         .setY(0)
@@ -102,80 +99,144 @@ function surfaces(s, panels) {
   }
   return out;
 }
+// Where the line crosses a panel, as a fraction of the way along it. This
+// runs thousands of times per edit. Plain numbers avoid the garbage.
+function crossing(b, from, dx, dy, dz) {
+  const { center, n, r, u } = b;
+  let ex = from.x - center.x,
+    ey = from.y - center.y,
+    ez = from.z - center.z;
+  const t = -(ex * n.x + ey * n.y + ez * n.z) / (dx * n.x + dy * n.y + dz * n.z);
+  if (!(t > 0.001 && t < Infinity)) return Infinity;
+  ex += dx * t;
+  ey += dy * t;
+  ez += dz * t;
+  const x = (2 * (ex * r.x + ey * r.y + ez * r.z)) / b.w,
+    y = (2 * (ex * u.x + ey * u.y + ez * u.z)) / b.h;
+  if (Math.max(Math.abs(x), Math.abs(y)) > 1) return Infinity;
+  if (b.disc && x * x + y * y > 1) return Infinity;
+  if (b.aperture > 4) {
+    const step = (2 * PI) / b.aperture,
+      a = Math.round(Math.atan2(y, x) / step) * step;
+    if (x * Math.cos(a) + y * Math.sin(a) > Math.cos(step / 2)) return Infinity;
+  }
+  return t;
+}
 function blocked(planes, from, to, ignore) {
-  // This runs thousands of times per edit. Plain numbers avoid the garbage.
   const dx = to.x - from.x,
     dy = to.y - from.y,
     dz = to.z - from.z;
-  for (const b of planes) {
-    if (b === ignore || b.cloth) continue;
-    const { center, n, r, u } = b;
-    let ex = from.x - center.x,
-      ey = from.y - center.y,
-      ez = from.z - center.z;
-    const t = -(ex * n.x + ey * n.y + ez * n.z) / (dx * n.x + dy * n.y + dz * n.z);
-    if (!(t > 0.001 && t < 0.999)) continue;
-    ex += dx * t;
-    ey += dy * t;
-    ez += dz * t;
-    const x = (2 * (ex * r.x + ey * r.y + ez * r.z)) / b.w,
-      y = (2 * (ex * u.x + ey * u.y + ez * u.z)) / b.h;
-    if (Math.max(Math.abs(x), Math.abs(y)) > 1) continue;
-    if (b.disc && x * x + y * y > 1) continue;
-    if (b.aperture > 4) {
-      const step = (2 * PI) / b.aperture,
-        a = Math.round(Math.atan2(y, x) / step) * step;
-      if (x * Math.cos(a) + y * Math.sin(a) > Math.cos(step / 2)) continue;
-    }
-    return true;
-  }
+  for (const b of planes) if (b !== ignore && crossing(b, from, dx, dy, dz) < 0.999) return true;
   return false;
 }
-function reflected(lights, planes, target) {
+const glazed = (b, x, y) =>
+  b.holes?.some(
+    (h) => h.kind !== "door" && Math.abs(h.x - x) < h.width / 2 && Math.abs(h.y - y) < h.height / 2,
+  );
+// A fixed sequence for each path keeps the light steady while a panel moves.
+function sequence(seed) {
+  let a = Math.imul(seed + 1, 0x9e3779b1);
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function basis(n) {
+  const r = (Math.abs(n.y) > 0.9 ? V(1, 0, 0) : Y.clone()).cross(n).normalize();
+  return { r, u: n.clone().cross(r) };
+}
+// Follow light that has left one surface to the next, up to the point where
+// even a white room has absorbed it. Each stop is a new source in the room.
+const CHAINS = 3,
+  DEPTH = 8;
+function chain(start, power, planes, random) {
+  const out = [];
+  let { p, n, normal, lobe } = start;
+  power = power.clone();
+  for (let depth = 0; depth < DEPTH; depth++) {
+    const c = random() ** (1 / (lobe + 1)),
+      sin = Math.sqrt(1 - c * c),
+      a = 2 * PI * random();
+    const { r, u } = basis(n);
+    const dir = u
+      .multiplyScalar(sin * Math.sin(a))
+      .addScaledVector(r, sin * Math.cos(a))
+      .addScaledVector(n, c);
+    if (dir.dot(normal) <= 0) break;
+    let near = Infinity,
+      hit;
+    for (const b of planes) {
+      const t = crossing(b, p, dir.x, dir.y, dir.z);
+      if (t < near) [near, hit] = [t, b];
+    }
+    if (!hit) break;
+    const pos = p.clone().addScaledVector(dir, near),
+      local = pos.clone().sub(hit.center);
+    if (glazed(hit, local.dot(hit.r), local.dot(hit.u))) break;
+    const behind = dir.dot(hit.n) > 0;
+    if (behind && !hit.back) break;
+    // All the flux of the path lands here. A matte surface sends it on with
+    // the same peak intensity, less what the surface absorbs.
+    power.multiply(behind ? hit.back : hit.color);
+    if (power.dot(luma) <= 0) break;
+    normal = behind ? hit.n.clone().negate() : hit.n;
+    n = normal;
+    lobe = 1;
+    p = pos.addScaledVector(normal, 0.085);
+    out.push({ p, n, normal, power: power.clone(), lobe, radiusSq: 0.25 });
+  }
+  return out;
+}
+// Choose paths in proportion to their score. The weight keeps the sum true.
+function choose(points, offset, count = 1, key = "score") {
+  let total = 0;
+  for (const p of points) total += p[key];
+  if (!(total > 0)) return [];
+  return Array.from({ length: count }, (_, k) => {
+    let sample = ((k + offset) / count) * total;
+    const b = points.find((p) => (sample -= p[key]) <= 0) || points.at(-1);
+    return { ...b, ...basis(b.n), scale: total / (b[key] * count) };
+  });
+}
+function reflected(lights, planes, body, target) {
   if (!lights.length) return [];
-  const bins = Array.from({ length: PASSES }, () => ({ points: [], weight: 0 }));
+  const bins = Array.from({ length: PASSES }, () => []),
+    skin = Array.from({ length: PASSES }, () => []);
   const paths = [];
   const origins = lights.map((s) => {
     s.bounces = Array.from({ length: PASSES }, () => []);
-    return Array.from({ length: PASSES }, (_, i) => sampleSource(s, i).position);
+    return Array.from({ length: PASSES }, (_, i) => sampleSource(s, i));
   });
   const neck = target.clone().addScaledVector(Y, -0.6);
   for (const b of planes) {
     if (b.aperture) continue;
-    const shiny = b.finish === "gold" || b.finish === "silver";
+    const shiny = b.finish in metals;
     // A metallic reflector can direct most of its light at the face from
     // a small part of its surface. Sample one point per annulus per pass.
     const count = shiny ? 8 * PASSES : PASSES;
     const area = (b.w * b.h * (b.disc ? PI / 4 : 1)) / count;
     for (let sample = 0; sample < count; sample++) {
-      const i = sample % PASSES,
-        bin = bins[i];
+      const i = sample % PASSES;
       const j = ((i * 53 + 17) % PASSES) + sample - i;
       const a = j * 2.39996,
         d = 0.5 * Math.sqrt((j + 0.5) / count);
       const x = b.disc ? Math.cos(a) * d : (j + 0.5) / count - 0.5;
       const y = b.disc ? Math.sin(a) * d : ((j * 0.618034 + 0.32) % 1) - 0.5;
-      if (
-        b.holes?.some(
-          (h) =>
-            h.kind !== "door" &&
-            Math.abs(h.x - x * b.w) < h.width / 2 &&
-            Math.abs(h.y - y * b.h) < h.height / 2,
-        )
-      )
-        continue;
+      if (glazed(b, x * b.w, y * b.h)) continue;
       const pos = b.center
         .clone()
         .addScaledVector(b.r, x * b.w)
         .addScaledVector(b.u, y * b.h);
       for (const [index, light] of lights.entries()) {
-        const from = origins[index][i];
+        const { position: from, weight } = origins[index][i];
         const incident = pos.clone().sub(from).normalize();
         const k = -incident.dot(b.n);
         if ((k <= 0 && !b.back) || blocked(planes, from, pos, b)) continue;
         const normal = k < 0 ? b.n.clone().negate() : b.n;
         const power = light
-          .flux(pos, from)
+          .flux(pos, from, weight)
           .multiply(k < 0 ? b.back : b.color)
           .multiplyScalar((Math.abs(k) * area) / PI);
         if (power.lengthSq() <= 0) continue;
@@ -183,12 +244,12 @@ function reflected(lights, planes, target) {
         const n = shiny ? incident.reflect(normal) : normal;
         // A silver or gold panel sends much of its energy into a narrow lobe.
         // Sample the rays reaching the portrait more often, compensating below.
-        let score = power.length() / (4 + p.distanceToSquared(target));
+        const strength = power.length();
+        let score = strength / (4 + p.distanceToSquared(target));
         if (shiny) {
           const lobeAt = (pt) => Math.max(0, pt.clone().sub(p).normalize().dot(n)) ** 18;
           score *= 0.4 + 4.75 * (lobeAt(target) + lobeAt(neck));
         }
-        bin.weight += score;
         const path = {
           p,
           n,
@@ -196,37 +257,85 @@ function reflected(lights, planes, target) {
           power,
           lobe: shiny ? 18 : 1,
           radiusSq: area / PI,
-          cloth: !!b.cloth,
+          strength,
           score,
-          limit: bin.weight,
           index,
         };
-        bin.points.push(path);
+        bins[i].push(path);
         paths.push(path);
       }
     }
   }
+  // Skin and clothing light each other: the chest fills the chin, and
+  // an arm picks up the colour of the shirt beside it.
+  for (const [sample, { pos, n, color, area }] of body.entries()) {
+    const i = sample % PASSES;
+    for (const [index, light] of lights.entries()) {
+      const { position: from, weight } = origins[index][i];
+      const k = from.clone().sub(pos).normalize().dot(n);
+      if (k <= 0 || blocked(planes, from, pos)) continue;
+      const power = light
+        .flux(pos, from, weight)
+        .multiply(color)
+        .multiplyScalar((k * area) / PI);
+      if (power.lengthSq() <= 0) continue;
+      const p = pos.clone().addScaledVector(n, 0.085);
+      // Most of this light matters on the jaw and neck, close to the shirt.
+      const reach = Math.min(p.distanceToSquared(target), p.distanceToSquared(neck));
+      const score = power.length() / (0.3 + reach);
+      const path = { p, n, normal: n, power, lobe: 1, radiusSq: 0.12, body: true, score, index };
+      skin[i].push(path);
+      paths.push(path);
+    }
+  }
   // Stratify by pass so moving a reflector never batches the brightest
   // paths in a single preview frame. An entirely dark pass contributes zero.
-  for (const [i, { points, weight }] of bins.entries()) {
-    if (!points.length) continue;
+  for (let i = 0; i < PASSES; i++) {
     const offset = (i * 0.41421356237 + 0.39) % 1;
-    for (let k = 0; k < 2; k++) {
-      const sample = ((k + offset) / 2) * weight;
-      const b = points.find((p) => p.limit >= sample);
-      const r = (Math.abs(b.n.y) > 0.9 ? V(1, 0, 0) : Y.clone()).cross(b.n).normalize();
-      const result = {
-        ...b,
-        r,
-        u: b.n.clone().cross(r),
-        power: b.power.clone().multiplyScalar((PASSES * weight) / b.score),
-      };
+    const later = [];
+    for (const [k, first] of choose(bins[i], offset, CHAINS, "strength").entries())
+      for (const stop of chain(
+        first,
+        first.power.clone().multiplyScalar(first.scale),
+        planes,
+        sequence(i * CHAINS + k),
+      ))
+        later.push({
+          ...stop,
+          gate: first.p,
+          index: first.index,
+          score: stop.power.length() / (4 + stop.p.distanceToSquared(target)),
+        });
+    paths.push(...later);
+    for (const b of [
+      ...choose(bins[i], offset, 2),
+      ...choose(skin[i], (offset + 0.31) % 1),
+      ...choose(later, (offset + 0.73) % 1),
+    ])
       // Reuse the exact source shadow map for the first leg of this path.
-      lights[b.index].bounces[i].push(result);
-    }
+      lights[b.index].bounces[i].push({
+        ...b,
+        gate: b.gate || b.p,
+        power: b.power.clone().multiplyScalar(PASSES * b.scale),
+      });
   }
   // A single meter position can afford the entire quadrature.
   return paths;
+}
+// Points spread evenly over the model, in the pose and place of the setup.
+function body(s) {
+  const m = s.model,
+    scale = modelScale(m),
+    q = rotate(m),
+    origin = at(m);
+  const colors = { skin: tint(m.skin), suit: tint(m.suit), hair: tint(m.hair) };
+  const { points, area } = patches(m, 8, PASSES);
+  return points.map(({ p, n, part }) => ({
+    pos: p.clone().multiplyScalar(scale).applyQuaternion(q).add(origin),
+    n: n.clone().applyQuaternion(q),
+    color: colors[part],
+    area: area * scale * scale,
+  }));
 }
 export function illuminate(s) {
   const sources = s.gear
@@ -241,7 +350,7 @@ export function illuminate(s) {
   const { iso } = s.camera;
   const panels = surfaces(s, room),
     target = face(s),
-    bounces = reflected(sources, panels, target);
+    bounces = reflected(sources, panels, body(s), target);
   return {
     sources,
     bounces,
@@ -255,7 +364,6 @@ export function illuminate(s) {
     incident: () => incident(sources, bounces, panels, target, at(s.camera).sub(target).normalize()),
   };
 }
-const luma = V(0.2126, 0.7152, 0.0722);
 // Auto exposure uses a camera-facing dome. Project each incoming ray
 // separately, particularly for windows that extend behind the subject.
 function incident(sources, bounces, planes, target, view) {
@@ -263,14 +371,19 @@ function incident(sources, bounces, planes, target, view) {
   const response = (dir) => clamp((1 - dir.dot(view)) / 2, 0, 1);
   for (const light of sources) {
     for (let i = 0; i < PASSES; i++) {
-      const p = sampleSource(light, i).position;
+      const { position: p, weight } = sampleSource(light, i);
       if (blocked(planes, p, target)) continue;
-      sum.addScaledVector(light.flux(target, p), response(target.clone().sub(p).normalize()) / PASSES);
+      sum.addScaledVector(
+        light.flux(target, p, weight),
+        response(target.clone().sub(p).normalize()) / PASSES,
+      );
     }
   }
   for (const b of bounces) {
     const dir = target.clone().sub(b.p);
     const d2 = dir.lengthSq();
+    // The meter stands in for the head, so the head itself adds nothing.
+    if (b.body && d2 < 0.6) continue;
     dir.normalize();
     const k = (Math.max(0, dir.dot(b.n)) ** b.lobe * (b.lobe + 1)) / 2;
     if (k && dir.dot(b.normal) > 0 && !blocked(planes, b.p, target))

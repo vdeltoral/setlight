@@ -32,14 +32,42 @@ export const outfits = { sleeveless: "Sleeveless", crew: "Crew neck", roll: "Tur
 export const poses = { stand: "Standing", chin: "Chin up", stool: "On a stool", floor: "On the floor" };
 export const frames = { bust: "Bust", three: "¾ length", full: "Full body" };
 export const finishes = { white: "White", silver: "Silver", gold: "Gold", black: "Black" };
+// "bright" shapes the front of the modifier: the falloff from centre to rim,
+// the extra output and radius of a hot centre, and the radius of a deflector.
 export const mods = {
-  octa: { label: "Octabox", w: 47, h: 47, depth: 1.5, sides: 8, eff: 0.45 },
-  softbox: { label: "Softbox", w: 24, h: 36, depth: 1.08, sides: 4, eff: 0.45 },
-  square: { label: "Square softbox", w: 22, h: 22, depth: 0.86, sides: 4, eff: 0.45 },
-  strip: { label: "Stripbox", w: 12, h: 48, depth: 0.8, sides: 4, eff: 0.41 },
-  umbrella: { label: "Umbrella", w: 60, h: 60, depth: 1.1, sides: 16, eff: 0.6 },
-  dish: { label: "Beauty dish", w: 22, h: 22, depth: 0.48, sides: 48, eff: 0.56, cone: [57, 32] },
-  hard: { label: "Standard reflector", w: 7, h: 7, depth: 0.42, sides: 32, eff: 0.8, cone: [36, 24] },
+  octa: { label: "Octabox", w: 47, h: 47, depth: 1.5, sides: 8, eff: 0.45, bright: [0.55, 0.3, 0.35, 0] },
+  softbox: { label: "Softbox", w: 24, h: 36, depth: 1.08, sides: 4, eff: 0.45, bright: [0.55, 0.3, 0.35, 0] },
+  square: {
+    label: "Square softbox",
+    w: 22,
+    h: 22,
+    depth: 0.86,
+    sides: 4,
+    eff: 0.45,
+    bright: [0.5, 0.3, 0.35, 0],
+  },
+  strip: { label: "Stripbox", w: 12, h: 48, depth: 0.8, sides: 4, eff: 0.41, bright: [0.6, 0.3, 0.35, 0] },
+  umbrella: { label: "Umbrella", w: 60, h: 60, depth: 1.1, sides: 16, eff: 0.6, bright: [0.7, 0.6, 0.35, 0] },
+  dish: {
+    label: "Beauty dish",
+    w: 22,
+    h: 22,
+    depth: 0.48,
+    sides: 48,
+    eff: 0.56,
+    cone: [57, 32],
+    bright: [0.45, 0, 1, 0.34],
+  },
+  hard: {
+    label: "Standard reflector",
+    w: 7,
+    h: 7,
+    depth: 0.42,
+    sides: 32,
+    eff: 0.8,
+    cone: [36, 24],
+    bright: [0.5, 5, 0.3, 0],
+  },
   slit: { label: "Gobo · Slit", w: 2, h: 2, depth: 1, sides: 32, eff: 0.12, cone: [21, 19], gobo: 1 },
   blinds: { label: "Gobo · Blinds", w: 2, h: 2, depth: 1, sides: 32, eff: 0.12, cone: [25, 21], gobo: 2 },
   spot: { label: "Gobo · Circle", w: 2, h: 2, depth: 1, sides: 32, eff: 0.12, cone: [21, 19], gobo: 3 },
@@ -455,8 +483,9 @@ export function setup(key = "soft") {
   let shot = "bust";
   switch (key) {
     case "rembrandt":
-      Object.assign(k, { x: -3.4, y: 8.05, z: 8.7, mod: "square", power: 100 });
-      model.yaw = 9;
+      Object.assign(k, { x: -3.4, y: 8.6, z: 8, mod: "square", size: 80, power: 100 });
+      model.yaw = 0;
+      camera.ev = 0.4;
       flat.finish = "black";
       s.gear = [k, flat];
       break;
@@ -482,8 +511,8 @@ export function setup(key = "soft") {
       shot = "three";
       break;
     case "warm":
-      Object.assign(k, { kelvin: 3100, gel: "#ff9957", mod: "softbox", power: 100 });
-      Object.assign(r, { kelvin: 8900, gel: "#448fff", power: 95, x: 2.7, z: 4.4 });
+      Object.assign(k, { kelvin: 3400, gel: "#ffc48a", mod: "softbox", power: 100 });
+      Object.assign(r, { kelvin: 8900, gel: "#6aa5ff", power: 75, x: 2.7, z: 4.4 });
       paper.color = "#415683";
       model.pose = "stool";
       model.yaw = -26;
@@ -556,6 +585,7 @@ export function setup(key = "soft") {
       break;
     case "single":
       s.gear = [k];
+      k.power = 100;
       model.yaw = 0;
       camera.lens = 50;
       shot = "full";

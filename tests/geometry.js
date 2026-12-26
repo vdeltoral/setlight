@@ -238,6 +238,9 @@ test("A close square diffuser follows its projected solid angle and approaches i
     lamp = s.gear[0];
   lamp.mod = "square";
   const l = source(lamp, s);
+  // Compare a flat panel with the formula, without the hot centre.
+  const { sample } = l;
+  l.sample = (...args) => ({ ...sample(...args), weight: 1 });
   const radiance = l.glow.dot(V(0.2126, 0.7152, 0.0722));
   // On axis a uniformly bright square subtends 4t atan(t) projected
   // steradians, with t the sine of the angle to the middle of a side.
@@ -251,6 +254,25 @@ test("A close square diffuser follows its projected solid angle and approaches i
   }
   assert.ok(measure(1) / measure(2) < 3);
   near(measure(10) / measure(20), 4, 0.05);
+});
+test("A hot centre moves light across the diffuser without changing the total", () => {
+  const s = setup("single"),
+    lamp = s.gear[0];
+  const ratio = (mod) => {
+    lamp.mod = mod;
+    const l = source(lamp, s);
+    const points = Array.from({ length: PASSES }, (_, i) => sampleSource(l, i));
+    near(points.reduce((sum, p) => sum + p.weight, 0) / PASSES, 1);
+    const reach = Math.min(...l.extent);
+    const mean = (list) => list.reduce((sum, p) => sum + p.weight, 0) / list.length;
+    const from = (p) => p.position.distanceTo(l.position) / reach;
+    return mean(points.filter((p) => from(p) < 0.3)) / mean(points.filter((p) => from(p) > 0.8));
+  };
+  // About a stop from centre to edge, and a dark plate in a beauty dish.
+  for (const mod of ["octa", "softbox", "square", "strip"])
+    assert.ok(ratio(mod) > 1.6 && ratio(mod) < 3, mod);
+  assert.ok(ratio("hard") > 5);
+  assert.ok(ratio("dish") < 0.3);
 });
 test("A flag or unlit softbox intercepts a key and a blocked beam cannot register at the face", () => {
   const s = setup("single"),
@@ -573,6 +595,43 @@ test("Studio dimensions, window positions, backdrop transforms and models travel
   w.levels[1] = "high";
   assert.ok(walls(s.room)[1].holes[1].position.y > y);
   assert.deepEqual(loadSetup(JSON.stringify(s)), s);
+});
+test("Light builds up between walls as it does in an integrating sphere", () => {
+  const indirect = (key) => {
+    const s = setup("single");
+    s.room = space(key);
+    s.paper.visible = false;
+    for (const wall of Object.values(s.room.walls)) wall.slots.fill("wall");
+    constrain(s);
+    const total = (list) => list.reduce((sum, b) => sum + b.power.y, 0);
+    const paths = illuminate(s).bounces.filter((b) => !b.body);
+    return total(paths.filter((b) => b.gate)) / total(paths.filter((b) => !b.gate));
+  };
+  // The area-weighted reflectance r of each room gives r / (1 - r) for the
+  // later bounces if the walls are evenly lit. A softbox lights them unevenly.
+  near(indirect("white") / 1.64, 1, 0.2);
+  near(indirect("black") / 0.28, 1, 0.25);
+});
+test("A window sends more light down from the sky than up from the ground", () => {
+  const s = roomExample("home");
+  s.gear = [];
+  const [l] = illuminate(s).sources;
+  const toward = (rise) =>
+    l.flux(l.position.clone().addScaledVector(l.forward, 3).addScaledVector(l.up, rise)).length();
+  assert.ok(toward(-2) > 4 * toward(2));
+});
+test("Clothing colours the light that the body reflects", () => {
+  const s = setup("single");
+  const cast = () => {
+    const sum = illuminate(s)
+      .bounces.filter((b) => b.body)
+      .reduce((v, b) => v.add(b.power), V());
+    return sum.x / sum.z;
+  };
+  s.model.suit = "#c02020";
+  const red = cast();
+  s.model.suit = "#2020c0";
+  assert.ok(red > 2 * cast());
 });
 test("Daylight comes from windows, respects shutter time, and stops at closed doors", () => {
   const s = roomExample("loft");

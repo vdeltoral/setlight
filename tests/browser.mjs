@@ -825,7 +825,8 @@ const sections = {
     console.log("Grey card, blocked catchlights and sample order", results);
     for (const key of ["continuous", "flash", "slow"])
       for (const code of results[key]) assert.ok(Math.abs(code - 118) <= 2, key + " grey card " + code);
-    for (const code of results.half) assert.ok(Math.abs(code - 72) <= 3, "One stop down " + code);
+    for (const code of results.half) assert.ok(Math.abs(code - 81) <= 3, "One stop down " + code);
+    for (const code of results.deep) assert.ok(Math.abs(code - 19) <= 3, "Four stops down " + code);
     assert.ok(results.glint > 30, "Missing catchlight with an unobstructed softbox");
     assert.ok(results.peak < 5, "A catchlight survives the flag");
     assert.ok(results.delta < 0.1, "Batch size or drag history changed the finished image");

@@ -51,6 +51,8 @@ window.checkLight = async () => {
   const continuous = centre();
   s.camera.shutter = 250;
   const half = centre();
+  s.camera.shutter = 2000;
+  const deep = centre();
   Object.assign(lamp, { mode: "flash", stops: 0, output: 0 });
   setFullReading(lamp, 8);
   const flash = centre();
@@ -84,5 +86,5 @@ window.checkLight = async () => {
       peak = Math.max(peak, blocked[i], blocked[i + 1], blocked[i + 2]);
       glint = Math.max(glint, lit[i + 1] - matte[i + 1]);
     }
-  return { continuous, half, flash, slow, peak, glint, delta: delta / a.length };
+  return { continuous, half, deep, flash, slow, peak, glint, delta: delta / a.length };
 };

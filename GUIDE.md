@@ -17,7 +17,7 @@ Open **My Studio** next to **Add**. **Open set** has no walls. Choose **Home stu
 1. Set width, length and ceiling height. The **ft** or **m** button below the studio switches units.
 2. Select a wall and its finish. The sections run from left to right when facing that wall from inside the room.
 3. Select a section. Choose a solid wall, small window, standard window, floor-to-ceiling window or closed door. Small and standard windows have three height settings. Reducing the number of sections removes sections from the right. Undo restores them.
-4. Adjust **Daylight** for the windows. Closed doors let no light through. The simulator treats windows as diffuse light sources. It does not model direct sun or time of day.
+4. Adjust **Daylight** for the windows. Closed doors let no light through. The simulator treats windows as diffuse light sources under an overcast sky, so more light travels down from a window than up. It does not model direct sun or time of day.
 5. Turn **Backdrop** on or off. Select it in the scene to move or rotate the paper, raise the roll or change its color.
 6. Use **Save** in My Studio to keep the room and backdrop. Pick a saved studio to use it with the lights already in the scene. The **Save** button at the top of the app downloads the whole setup.
 
@@ -109,8 +109,12 @@ The **Overlays** menu has the composition grid, false color and a clipping warni
 
 The studio view uses work lights. Judge exposure in the camera view. While you adjust a light or reflector, the preview blends recent lighting samples to keep shadows steady. When you stop, the renderer finishes 128 samples at the new position. Let the yellow bar finish before capturing a comparison. Exports always use a fresh render.
 
-Setlight supports up to 12 lights and 24 pieces of gear in total. It models one bounce from both wings of a V-flat, the reflector, the floor, the paper and the room surfaces. A small patch on the upper chest approximates light reflected by clothing.
+Setlight supports up to 12 lights and 24 pieces of gear in total. Light bounces between the walls, ceiling, floor, paper, V-flats and reflectors until they absorb it. A white room fills the shadows and a black room keeps them. The model's skin and clothing also reflect light onto each other.
+
+Softboxes and umbrellas are brightest in the center. A beauty dish has a dark plate in the middle, which shows in the catchlights. Skin scatters light below its surface, which softens and warms the edge of a shadow. Hair reflects light along its strands.
+
+The photograph uses a tone curve similar to a camera's standard profile. An 18% gray card at the metered exposure stays at 18%. White clips about 3.6 stops above it, and shadows keep detail for about five stops below.
 
 Shutter time affects continuous light and daylight. The camera assumes it captures the whole flash. ISO, aperture and EV compensation affect all sources. Depth of field uses a thin lens.
 
-Rated output assumes 150 lm/W for continuous lights and 22.5 lm·s/Ws for strobes before modifier losses. The flat meter uses a calibration constant of 250. A reading at 1 m sets output at one point. Beam patterns, dimmer response, daylight, skin, gels and reflected color remain estimates. Setlight does not model flash sync, lens transmission or spectral response. Check exposure and color on set with a meter and a test shot.
+Rated output assumes 150 lm/W for continuous lights and 22.5 lm·s/Ws for strobes before modifier losses. The flat meter uses a calibration constant of 250. A reading at 1 m sets output at one point. Beam patterns, the brightness across a modifier, dimmer response, daylight, skin, hair, gels and reflected color remain estimates. Setlight does not model flash sync, lens transmission or spectral response. Check exposure and color on set with a meter and a test shot.

@@ -22,6 +22,21 @@ const PI = Math.PI,
 export const PASSES = 128;
 const luma = V(0.2126, 0.7152, 0.0722);
 
+// Relative brightness across the front of a modifier. The diffuser of a
+// softbox is hottest over the tube, and a dish hides its tube behind a plate.
+const uniform = [0, 0, 1, 0];
+function brightness([fall, core, radius, plate], x, y) {
+  const d = x * x + y * y;
+  if (d < plate * plate) return 0.1;
+  return 1 - fall * Math.min(d, 1) + core * Math.exp(-d / (radius * radius));
+}
+// Light from the upper half of a window comes from the sky, which is
+// brightest overhead (CIE overcast). Light travelling up left the ground.
+// The scale keeps the total through the glass the same as a uniform window.
+const skyward = (rise) => {
+  const sky = smoothstep(-rise, -0.06, 0.06);
+  return (0.35 * (1 - sky) + (1 + 2 * Math.max(0, -rise)) * sky) / 1.1;
+};
 // Both the incident meter and the photograph integrate these same points.
 export const sampleSource = (s, i) =>
   s.sample(i, (i * 0.7548776662466927 + 0.31) % 1, (i * 0.5698402909980532 + 0.17) % 1);
@@ -45,31 +60,40 @@ export const emissionGLSL = `
     if(g == 2){ float a = p.x*-.17 + p.y; float s = abs(fract(a/.062) - .5)*.062; return edge(s - .0145, .003) * edge(max(abs(p.x) - .3, abs(p.y) - .3), .004); }
     return edge(length(p) - .15, .003);
   }
-  float distribution(float cosine, vec2 cone, int kind){
+  float brightness(vec4 shape, vec2 p){
+    float d = dot(p,p);
+    if(d < shape.w*shape.w) return .1;
+    return 1. - shape.x*min(d,1.) + shape.y*exp(-d/(shape.z*shape.z));
+  }
+  // rise: the vertical part of the unit direction the light travels in.
+  float distribution(float cosine, float rise, vec2 cone, int kind){
     float skirt = smoothstep(cone.x, cone.y, cosine);
-    return kind == 0 ? cosine * skirt : skirt;
+    if(kind == 1) return skirt;
+    if(kind == 2) skirt *= mix(.35, 1.+2.*max(0.,-rise), smoothstep(-.06,.06,-rise))/1.1;
+    return cosine * skirt;
   }`;
 
 export const minDistanceSq = 0.0001;
-function flux(p, from = this.position) {
+function flux(p, from = this.position, weight = 1) {
   const dir = p.clone().sub(from),
     d2 = dir.lengthSq(),
     angle = dir.normalize().dot(this.forward);
   let k = smoothstep(angle, ...this.cone);
-  if (!this.kind) k *= angle;
+  if (this.kind !== 1) k *= angle;
+  if (this.kind === 2) k *= skyward(dir.y);
   if (this.gobo && k > 0) {
     const offset = from.clone().sub(this.position).divideScalar(this.focus);
     const uv = dir.divideScalar(angle).add(offset).multiplyScalar(this.goboScale);
     k *= cookie(this.gobo, uv.dot(this.right), uv.dot(this.up));
   }
-  return this.intensity.clone().multiplyScalar(k / Math.max(minDistanceSq, d2));
+  return this.intensity.clone().multiplyScalar((weight * k) / Math.max(minDistanceSq, d2));
 }
 
 export function source(l, s) {
   const position = at(l),
     basis = axes(l),
     { right, up } = basis;
-  const { width, height, sides, cone, gobo, goboScale = 1, eff } = dimensions(l);
+  const { width, height, sides, cone, gobo, goboScale = 1, eff, bright = uniform } = dimensions(l);
   const beam = cone ? cone.map((v) => Math.cos(rad(v))) : [0.2, 0.32];
   // Integrate smoothstep in solid angle. A diffuser has a second cosine
   // factor from its projected area. A gobo absorbs light after the lens.
@@ -78,6 +102,27 @@ export function source(l, s) {
   const integral = cone ? tau * (1 - mid) : PI * (1 - mid * mid - (b - a) ** 2 / 20);
   const intensity = emission(l, s.camera).multiplyScalar(eff / integral);
   const area = width * height * (sides === 4 ? 1 : (sides * Math.sin(tau / sides)) / 8);
+  const point = (i, u, v) => {
+    let x = 2 * u - 1,
+      y = 2 * v - 1;
+    if (sides !== 4) {
+      // Equal-area triangles meet at the centre. Uniform polar angles
+      // would oversample the flats and underrepresent the corners.
+      const sector = Math.floor(v * sides),
+        angle = (sector * tau) / sides;
+      const r = Math.sqrt(u),
+        along = (2 * (v * sides - sector) - 1) * Math.sin(PI / sides);
+      const across = Math.cos(PI / sides);
+      x = r * (across * Math.cos(angle) - along * Math.sin(angle));
+      y = r * (across * Math.sin(angle) + along * Math.cos(angle));
+    }
+    return [x, y];
+  };
+  // Scale by the mean over the same points, so that the shape of the
+  // hot centre never changes the total output.
+  let total = 0;
+  for (let i = 0; i < PASSES; i++) total += brightness(bright, ...sampleSource({ sample: point }, i));
+  const level = PASSES / total;
   return {
     id: l.id,
     name: l.name,
@@ -91,28 +136,20 @@ export function source(l, s) {
     spread: cone ? 2 * cone[0] + 4 : 158,
     area,
     glow: intensity.clone().divideScalar(area),
+    bright,
+    level,
+    extent: [width / 2, height / 2],
     intensity,
     flux,
     sample(i, u, v) {
-      let x = 2 * u - 1,
-        y = 2 * v - 1;
-      if (sides !== 4) {
-        // Equal-area triangles meet at the centre. Uniform polar angles
-        // would oversample the flats and underrepresent the corners.
-        const sector = Math.floor(v * sides),
-          angle = (sector * tau) / sides;
-        const r = Math.sqrt(u),
-          along = (2 * (v * sides - sector) - 1) * Math.sin(PI / sides);
-        const across = Math.cos(PI / sides);
-        x = r * (across * Math.cos(angle) - along * Math.sin(angle));
-        y = r * (across * Math.sin(angle) + along * Math.cos(angle));
-      }
+      const [x, y] = point(i, u, v),
+        weight = level * brightness(bright, x, y);
       return {
         position: position
           .clone()
           .addScaledVector(right, (x * width) / 2)
           .addScaledVector(up, (y * height) / 2),
-        intensity,
+        weight,
       };
     },
   };
@@ -122,10 +159,10 @@ export function directSignal(light, target, blocked) {
   const normal = target.clone().sub(light.position).normalize();
   const sum = V();
   for (let i = 0; i < PASSES; i++) {
-    const p = sampleSource(light, i).position;
+    const { position: p, weight } = sampleSource(light, i);
     if (blocked?.(p, target)) continue;
     const cos = target.clone().sub(p).normalize().dot(normal);
-    sum.addScaledVector(light.flux(target, p), Math.max(0, cos) / PASSES);
+    sum.addScaledVector(light.flux(target, p, weight), Math.max(0, cos) / PASSES);
   }
   return sum.dot(luma);
 }
@@ -165,7 +202,7 @@ export function daylight(s, wall) {
     right,
     forward,
     up: Y,
-    kind: 0,
+    kind: 2,
     cone: [0.12, 0.2],
     spread: 168,
     area,
@@ -182,7 +219,7 @@ export function daylight(s, wall) {
               .clone()
               .addScaledVector(right, (a / size - 0.5) * h.width)
               .addScaledVector(Y, (v - 0.5) * h.height),
-            intensity,
+            weight: 1,
           };
         a -= size;
       }
